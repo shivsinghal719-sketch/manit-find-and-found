@@ -17,6 +17,7 @@ import {
   AlertTriangle,
   Copy,
   Check,
+  Trash2,
 } from 'lucide-react';
 import { CampusUser, ClaimRequest, ItemReport, LostFoundItem } from '../types';
 import { formatRelativeTime, maskEmail } from '../data/seedData';
@@ -32,6 +33,7 @@ interface ItemDetailOverlayProps {
   onRequireAuth: () => void;
   onSubmitClaim: (itemId: string, answer: string, note: string) => void;
   onMarkReturned: (itemId: string) => void;
+  onDeleteItem: (itemId: string) => void;
   onFlagItem: (itemId: string, reason: ItemReport['reason']) => void;
   onSelectRelated: (item: LostFoundItem) => void;
 }
@@ -54,6 +56,7 @@ export const ItemDetailOverlay: React.FC<ItemDetailOverlayProps> = ({
   onRequireAuth,
   onSubmitClaim,
   onMarkReturned,
+  onDeleteItem,
   onFlagItem,
   onSelectRelated,
 }) => {
@@ -64,6 +67,7 @@ export const ItemDetailOverlay: React.FC<ItemDetailOverlayProps> = ({
   const [showFlagMenu, setShowFlagMenu] = useState(false);
   const [flagged, setFlagged] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     setRevealSensitive(false);
@@ -72,6 +76,7 @@ export const ItemDetailOverlay: React.FC<ItemDetailOverlayProps> = ({
     setClaimSubmitted(false);
     setShowFlagMenu(false);
     setFlagged(false);
+    setConfirmDelete(false);
   }, [item?.id]);
 
   useEffect(() => {
@@ -426,6 +431,43 @@ export const ItemDetailOverlay: React.FC<ItemDetailOverlayProps> = ({
                         <CheckCircle2 className="h-4 w-4" />
                         <span>Mark as Safely Returned</span>
                       </button>
+
+                      {confirmDelete ? (
+                        <div className="rounded-2xl border border-red-500/35 bg-red-500/10 p-3">
+                          <p className="text-center text-xs font-medium text-red-400">
+                            Permanently delete this post from the board?
+                          </p>
+                          <div className="mt-2.5 flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDelete(false)}
+                              className="glass-pill flex-1 rounded-full py-2 text-xs font-semibold text-[var(--text-secondary)]"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onDeleteItem(item.id);
+                                setConfirmDelete(false);
+                                onClose();
+                              }}
+                              className="flex-1 rounded-full bg-red-600 py-2 text-xs font-bold text-white transition hover:bg-red-500"
+                            >
+                              Confirm Delete
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDelete(true)}
+                          className="flex w-full items-center justify-center gap-2 rounded-full border border-red-500/30 bg-red-500/[0.06] py-2.5 text-xs font-semibold text-red-400 transition hover:bg-red-500/15"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Delete Post</span>
+                        </button>
+                      )}
                     </div>
                   ) : (
                     /* Challenge-Response Claim Form */

@@ -8,6 +8,9 @@ import {
   Lock,
   AlertCircle,
   CheckCircle2,
+  Clock,
+  ShieldBan,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   CAMPUS_LOCATIONS,
@@ -18,6 +21,15 @@ import {
   LostFoundItem,
   SAFE_HANDOVER_ZONES,
 } from '../types';
+import {
+  MAX_STRIKES,
+  UserModerationRecord,
+  getModerationRecord,
+  getRemainingCooldownSeconds,
+  recordPostTimestamp,
+  recordStrike,
+  validatePostContent,
+} from '../lib/moderation';
 
 interface PostItemModalProps {
   open: boolean;
@@ -26,6 +38,7 @@ interface PostItemModalProps {
   onClose: () => void;
   onRequireAuth: () => void;
   onCreateItem: (item: LostFoundItem) => void;
+  onModerationEvent?: (message: string, tone?: 'info' | 'safety') => void;
 }
 
 export const PostItemModal: React.FC<PostItemModalProps> = ({
@@ -35,6 +48,7 @@ export const PostItemModal: React.FC<PostItemModalProps> = ({
   onClose,
   onRequireAuth,
   onCreateItem,
+  onModerationEvent,
 }) => {
   const [postType, setPostType] = useState<'lost' | 'found'>(initialType);
   const [title, setTitle] = useState('');
@@ -48,10 +62,30 @@ export const PostItemModal: React.FC<PostItemModalProps> = ({
   const [urgency, setUrgency] = useState<'high' | 'normal'>('normal');
   const [imageUrl, setImageUrl] = useState<string | undefined>(undefined);
   const [error, setError] = useState('');
+  const [cooldownLeft, setCooldownLeft] = useState(0);
+  const [modRecord, setModRecord] = useState<UserModerationRecord>({
+    strikes: 0,
+    banned: false,
+  });
 
   useEffect(() => {
     setPostType(initialType);
-  }, [initialType, open]);
+    if (open && user?.email) {
+      setModRecord(getModerationRecord(user.email));
+      setCooldownLeft(getRemainingCooldownSeconds(user.email));
+      setError('');
+    }
+  }, [initialType, open, user?.email]);
+
+  useEffect(() => {
+    if (!open || !user?.email) return;
+    const tick = () => {
+      setCooldownLeft(getRemainingCooldownSeconds(user.email));
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [open, user?.email]);
 
   useEffect(() => {
     if (category === 'ID / Cards' || category === 'Wallets') {
@@ -93,14 +127,44 @@ export const PostItemModal: React.FC<PostItemModalProps> = ({
       onRequireAuth();
       return;
     }
-    if (title.trim().length < 2) {
-      setError('Please enter a clear item title (at least 2 characters).');
+
+    const latestMod = getModerationRecord(user.email);
+    setModRecord(latestMod);
+    if (latestMod.banned) {
+      setError('Your account is banned from posting due to repeated spam/gibberish warnings.');
       return;
     }
-    if (postType === 'found' && verificationQuestion.trim().length < 6) {
-      setError(
-        'Please add a verification question so false claimants cannot steal this item.',
-      );
+
+    const remaining = getRemainingCooldownSeconds(user.email);
+    if (remaining > 0) {
+      setCooldownLeft(remaining);
+      setError(`Anti-spam cooldown active. Please wait ${remaining}s before posting again.`);
+      return;
+    }
+
+    const check = validatePostContent(
+      title,
+      description,
+      postType,
+      postType === 'found' ? verificationQuestion : undefined,
+    );
+
+    if (!check.valid) {
+      if (check.isStrikeWorthy) {
+        const updated = recordStrike(user.email, check.reason || 'Random/low-quality content');
+        setModRecord(updated);
+        if (updated.banned) {
+          const banMsg = `Strike ${updated.strikes}/${MAX_STRIKES}: Account banned from posting due to repeated random/spam submissions.`;
+          setError(banMsg);
+          onModerationEvent?.(banMsg, 'info');
+        } else {
+          const warnMsg = `Warning ${updated.strikes}/${MAX_STRIKES}: ${check.reason} (${MAX_STRIKES - updated.strikes} warning${MAX_STRIKES - updated.strikes === 1 ? '' : 's'} left before ban)`;
+          setError(warnMsg);
+          onModerationEvent?.(warnMsg, 'info');
+        }
+      } else {
+        setError(check.reason || 'Please provide valid item details.');
+      }
       return;
     }
 
@@ -108,9 +172,7 @@ export const PostItemModal: React.FC<PostItemModalProps> = ({
       id: `item-${Date.now()}`,
       status: postType,
       title: title.trim(),
-      description:
-        description.trim() ||
-        'No extra description provided. Reach out through verified claim flow.',
+      description: description.trim(),
       category,
       location,
       specificSpot: specificSpot.trim() || location,
@@ -134,6 +196,8 @@ export const PostItemModal: React.FC<PostItemModalProps> = ({
           : 'from-emerald-600/25 via-zinc-900 to-teal-900/20',
     };
 
+    recordPostTimestamp(user.email);
+    setCooldownLeft(getRemainingCooldownSeconds(user.email));
     onCreateItem(newItem);
     // Reset form
     setTitle('');
@@ -153,7 +217,8 @@ export const PostItemModal: React.FC<PostItemModalProps> = ({
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+          exit={{ opacity: 0, pointerEvents: 'none' }}
+          transition={{ duration: 0.18 }}
           className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-md"
           onClick={onClose}
         >
@@ -187,7 +252,64 @@ export const PostItemModal: React.FC<PostItemModalProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="max-h-[78vh] space-y-4 overflow-y-auto p-6">
+            {modRecord.banned ? (
+              <div className="p-6 text-center">
+                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-red-500/40 bg-red-500/15 text-red-400">
+                  <ShieldBan className="h-7 w-7" />
+                </div>
+                <h3 className="mt-4 font-display text-xl font-black text-red-400">
+                  Posting Access Banned
+                </h3>
+                <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  Your account (<strong>{user?.rollNo}</strong>) received{' '}
+                  <strong>
+                    {modRecord.strikes}/{MAX_STRIKES} warnings
+                  </strong>{' '}
+                  for submitting random/gibberish or spam content and has been banned from posting.
+                </p>
+                {modRecord.lastStrikeReason && (
+                  <div className="mt-3 rounded-xl border border-red-500/25 bg-red-500/[0.06] px-3 py-2 font-mono text-[11px] text-red-300">
+                    Last reason: {modRecord.lastStrikeReason}
+                  </div>
+                )}
+                <p className="mt-4 text-[11px] text-[var(--text-muted)]">
+                  If you think this was a mistake, contact the Student Affairs Office to appeal.
+                </p>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="glass-pill mt-5 rounded-full px-6 py-2 text-xs font-semibold"
+                >
+                  Close
+                </button>
+              </div>
+            ) : (
+            <form onSubmit={handleSubmit} className="max-h-[78vh] space-y-4 overflow-y-auto p-5 sm:p-6">
+              {/* Active strike warning badge */}
+              {user && modRecord.strikes > 0 && (
+                <div className="flex items-start gap-2.5 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-200">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                  <div>
+                    <strong className="text-amber-300">
+                      Warning {modRecord.strikes}/{MAX_STRIKES} on your account.
+                    </strong>{' '}
+                    Please write clear, genuine item details — {MAX_STRIKES - modRecord.strikes}{' '}
+                    more strike{MAX_STRIKES - modRecord.strikes === 1 ? '' : 's'} will ban you from posting.
+                  </div>
+                </div>
+              )}
+
+              {/* Cooldown active banner */}
+              {user && cooldownLeft > 0 && (
+                <div className="flex items-center gap-2.5 rounded-2xl border border-violet-500/35 bg-violet-500/10 p-3 text-xs text-violet-200">
+                  <Clock className="h-4 w-4 shrink-0 text-violet-400" />
+                  <span>
+                    Anti-spam cooldown active — please wait{' '}
+                    <strong className="font-mono">{cooldownLeft}s</strong> before submitting another post.
+                  </span>
+                </div>
+              )}
+
               {!user && (
                 <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-200">
                   <div className="flex items-center gap-2">
@@ -326,12 +448,13 @@ export const PostItemModal: React.FC<PostItemModalProps> = ({
               {/* Description */}
               <div>
                 <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                  Description
+                  Description * (min 2 meaningful words)
                 </label>
                 <textarea
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   rows={2}
+                  required
                   maxLength={1000}
                   placeholder="Color, brand, scratches (don’t reveal secret marks if you found it!)"
                   className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm outline-none transition focus:border-violet-400"
@@ -428,13 +551,24 @@ export const PostItemModal: React.FC<PostItemModalProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="btn-bevel flex items-center gap-2 rounded-full px-6 py-2.5 text-xs font-bold"
+                  disabled={Boolean(user && cooldownLeft > 0)}
+                  className="btn-bevel flex items-center gap-2 rounded-full px-6 py-2.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <CheckCircle2 className="h-4 w-4" />
-                  <span>{user ? 'Publish Safely' : 'Verify & Publish'}</span>
+                  {user && cooldownLeft > 0 ? (
+                    <>
+                      <Clock className="h-4 w-4" />
+                      <span>Wait {cooldownLeft}s</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="h-4 w-4" />
+                      <span>{user ? 'Publish Safely' : 'Verify & Publish'}</span>
+                    </>
+                  )}
                 </button>
               </div>
             </form>
+            )}
           </motion.div>
         </motion.div>
       )}

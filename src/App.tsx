@@ -426,24 +426,25 @@ export default function App() {
               items={items}
               selectedLocation={locationFilter}
               onSelectLocation={setLocationFilter}
+              onSelectItem={(it) => setSelectedItemId(it.id)}
               onClose={() => setMapOpen(false)}
             />
           )}
         </AnimatePresence>
 
         {/* Filter & Category Toolbar */}
-        <section className="mx-auto max-w-7xl px-4 pb-5 pt-2 sm:px-6">
+        <section id="campus-feed" className="mx-auto max-w-7xl scroll-mt-20 px-4 pb-5 pt-2 sm:px-6">
           <div className="flex flex-col gap-3 rounded-3xl border border-[var(--border)] bg-[var(--bg-surface)]/75 p-3 backdrop-blur-xl sm:p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              {/* Segmented Status Pill with layoutId */}
-              <div className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--bg)] p-1">
+              {/* Segmented Status Pill with layoutId (horizontally scrollable on small phones) */}
+              <div className="flex max-w-full items-center overflow-x-auto rounded-full border border-[var(--border)] bg-[var(--bg)] p-1 no-scrollbar">
                 {(['all', 'lost', 'found', 'returned', 'saved'] as const).map((tab) => {
                   const active = statusFilter === tab;
                   return (
                     <button
                       key={tab}
                       onClick={() => setStatusFilter(tab)}
-                      className={`relative flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold capitalize transition sm:px-4 ${
+                      className={`relative flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold capitalize transition sm:px-4 ${
                         active
                           ? 'text-white'
                           : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -716,6 +717,7 @@ export default function App() {
         onRequireAuth={() => setAuthModalOpen(true)}
         onSubmitClaim={handleSubmitClaim}
         onMarkReturned={handleMarkReturned}
+        onDeleteItem={handleDeleteItem}
         onFlagItem={handleFlagItem}
         onSelectRelated={(rel) => setSelectedItemId(rel.id)}
       />
@@ -727,6 +729,7 @@ export default function App() {
         onClose={() => setPostModalOpen(false)}
         onRequireAuth={() => setAuthModalOpen(true)}
         onCreateItem={handleCreateItem}
+        onModerationEvent={pushToast}
       />
 
       <AuthModal
