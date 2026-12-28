@@ -410,7 +410,7 @@ export default function App() {
         pendingClaimsCount={pendingClaimsCount}
       />
 
-      <main className="relative z-10">
+      <main className="relative">
         <HeroSection
           stats={stats}
           onReportLost={() => handleOpenPost('lost')}

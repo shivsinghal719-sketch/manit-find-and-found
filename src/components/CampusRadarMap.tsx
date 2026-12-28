@@ -1,7 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import * as maplibregl from 'maplibre-gl';
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
+
+// Explicitly bind MapLibre worker URL so Vite dev & prod both load 3D tiles cleanly
+if (typeof (maplibregl as { setWorkerUrl?: (url: string) => void }).setWorkerUrl === 'function') {
+  (maplibregl as { setWorkerUrl: (url: string) => void }).setWorkerUrl(maplibreWorkerUrl);
+}
 import {
   MapPin,
   ShieldCheck,
@@ -425,14 +431,11 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
   };
 
   return (
-    <motion.section
-      initial={{ opacity: 0, y: -12 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -12 }}
-      transition={{ duration: 0.25 }}
+    <section
+      style={expanded ? { position: 'fixed', inset: 0, zIndex: 70, height: '100dvh', width: '100vw', margin: 0 } : undefined}
       className={
         expanded
-          ? 'fixed inset-0 z-50 flex flex-col bg-[var(--bg)] p-2 sm:p-4'
+          ? 'flex flex-col bg-[var(--bg)] p-2 sm:p-4'
           : 'relative z-10 mx-auto max-w-7xl px-4 pb-6 sm:px-6'
       }
     >
@@ -568,7 +571,7 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
         {/* Map + Side Panel */}
         <div
           className={`grid gap-4 lg:grid-cols-12 ${
-            expanded ? 'min-h-0 flex-1' : ''
+            expanded ? 'min-h-0 flex-1 grid-rows-[1fr_auto] lg:grid-rows-1' : ''
           }`}
         >
           {/* Real 3D Map Container */}
@@ -577,7 +580,7 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
               if (!expanded) setExpanded(true);
             }}
             className={`relative overflow-hidden rounded-2xl border border-[var(--border)] bg-zinc-900 lg:col-span-8 ${
-              expanded ? 'min-h-[320px] h-full' : 'h-[340px] cursor-pointer sm:h-[400px]'
+              expanded ? 'h-full min-h-[360px] w-full' : 'h-[340px] cursor-pointer sm:h-[400px]'
             }`}
           >
             <div ref={containerRef} className="h-full w-full" />
@@ -607,7 +610,11 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
           </div>
 
           {/* Right Info & Active Items Panel */}
-          <div className="flex flex-col justify-between overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)]/60 p-4 lg:col-span-4">
+          <div
+            className={`flex flex-col justify-between overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)]/60 p-4 lg:col-span-4 ${
+              expanded ? 'max-h-48 lg:max-h-none' : ''
+            }`}
+          >
             <AnimatePresence mode="wait">
               {activeInfo ? (
                 <motion.div
@@ -744,6 +751,6 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
           </div>
         </div>
       </div>
-    </motion.section>
+    </section>
   );
 };
