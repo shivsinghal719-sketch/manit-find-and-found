@@ -203,3 +203,9 @@ create policy "Verified students can upload item photos"
 -- =====================================================================
 alter publication supabase_realtime add table public.items;
 alter publication supabase_realtime add table public.claims;
+
+-- Optional GPS pin columns for exact item location
+alter table public.items
+  add column if not exists lat double precision,
+  add column if not exists lng double precision,
+  add column if not exists gps_accuracy double precision;

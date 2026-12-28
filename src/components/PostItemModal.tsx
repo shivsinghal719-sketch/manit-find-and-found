@@ -11,6 +11,10 @@ import {
   Clock,
   ShieldBan,
   AlertTriangle,
+  Crosshair,
+  Copy,
+  Check,
+  Mail,
 } from 'lucide-react';
 import {
   CAMPUS_LOCATIONS,
@@ -20,6 +24,7 @@ import {
   ItemCategory,
   LostFoundItem,
   SAFE_HANDOVER_ZONES,
+  findNearestCampusLocation,
 } from '../types';
 import {
   MAX_STRIKES,
@@ -67,6 +72,16 @@ export const PostItemModal: React.FC<PostItemModalProps> = ({
     strikes: 0,
     banned: false,
   });
+  const [gpsCoords, setGpsCoords] = useState<{
+    lat: number;
+    lng: number;
+    accuracy: number;
+  } | null>(null);
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [gpsError, setGpsError] = useState('');
+  const [copiedAppealEmail, setCopiedAppealEmail] = useState(false);
+
+  const ADMIN_APPEAL_EMAIL = 'shivsinghal72@gmail.com';
 
   useEffect(() => {
     setPostType(initialType);
@@ -119,6 +134,38 @@ export const PostItemModal: React.FC<PostItemModalProps> = ({
       setImageUrl(String(reader.result));
     };
     reader.readAsDataURL(file);
+  };
+
+  const handlePinGps = () => {
+    if (!navigator.geolocation) {
+      setGpsError('GPS geolocation is not supported by your browser.');
+      return;
+    }
+    setGpsLoading(true);
+    setGpsError('');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const accuracy = pos.coords.accuracy;
+        setGpsCoords({ lat, lng, accuracy });
+        const nearest = findNearestCampusLocation(lat, lng);
+        setLocation(nearest);
+        if (!specificSpot.trim()) {
+          setSpecificSpot(`GPS pinned near ${nearest}`);
+        }
+        setGpsLoading(false);
+      },
+      (err) => {
+        setGpsLoading(false);
+        setGpsError(
+          err.code === err.PERMISSION_DENIED
+            ? 'Location permission denied. Enable GPS access to pinpoint the spot.'
+            : 'Unable to fetch GPS location. Try again outdoors or near a window.',
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+    );
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -190,6 +237,9 @@ export const PostItemModal: React.FC<PostItemModalProps> = ({
       savedCount: 0,
       flagCount: 0,
       isMine: true,
+      lat: gpsCoords?.lat,
+      lng: gpsCoords?.lng,
+      gpsAccuracy: gpsCoords?.accuracy,
       gradientFallback:
         postType === 'lost'
           ? 'from-red-600/25 via-zinc-900 to-orange-900/20'
@@ -207,6 +257,8 @@ export const PostItemModal: React.FC<PostItemModalProps> = ({
     setImageUrl(undefined);
     setSensitive(false);
     setUrgency('normal');
+    setGpsCoords(null);
+    setGpsError('');
     setError('');
     onClose();
   };
@@ -272,9 +324,41 @@ export const PostItemModal: React.FC<PostItemModalProps> = ({
                     Last reason: {modRecord.lastStrikeReason}
                   </div>
                 )}
-                <p className="mt-4 text-[11px] text-[var(--text-muted)]">
-                  If you think this was a mistake, contact the Student Affairs Office to appeal.
-                </p>
+                <div className="mt-4 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)]/70 p-3.5 text-left">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    To appeal this ban, contact the admin:
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <a
+                      href={`mailto:${ADMIN_APPEAL_EMAIL}?subject=${encodeURIComponent(`MANIT L&F Ban Appeal - ${user?.rollNo || 'Student'}`)}&body=${encodeURIComponent(`Hi Admin,\n\nMy MANIT Find & Found account (${user?.email || ''}) was banned after ${modRecord.strikes}/${MAX_STRIKES} warnings.\nLast reason: ${modRecord.lastStrikeReason || 'N/A'}\n\nPlease review my account.\nThanks!`)}`}
+                      className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-violet-400 underline-offset-2 hover:underline"
+                    >
+                      <Mail className="h-3.5 w-3.5" />
+                      <span>{ADMIN_APPEAL_EMAIL}</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(ADMIN_APPEAL_EMAIL).catch(() => {});
+                        setCopiedAppealEmail(true);
+                        setTimeout(() => setCopiedAppealEmail(false), 1800);
+                      }}
+                      className="glass-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold"
+                    >
+                      {copiedAppealEmail ? (
+                        <>
+                          <Check className="h-3 w-3 text-emerald-400" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={onClose}
@@ -443,6 +527,52 @@ export const PostItemModal: React.FC<PostItemModalProps> = ({
                     ))}
                   </select>
                 </div>
+              </div>
+
+              {/* GPS Pinpoint Location */}
+              <div className="rounded-2xl border border-sky-500/25 bg-sky-500/[0.06] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs">
+                    <Crosshair className="h-4 w-4 shrink-0 text-sky-400" />
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      {gpsCoords
+                        ? 'Exact GPS Location Pinned'
+                        : 'Pinpoint exact spot with GPS (optional)'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {gpsCoords && (
+                      <button
+                        type="button"
+                        onClick={() => setGpsCoords(null)}
+                        className="rounded-full border border-[var(--border)] px-2.5 py-1 font-mono text-[10px] text-[var(--text-muted)] hover:text-red-400"
+                      >
+                        Clear
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handlePinGps}
+                      disabled={gpsLoading}
+                      className="rounded-full bg-sky-500/20 px-3 py-1 font-mono text-[10px] font-bold text-sky-400 transition hover:bg-sky-500/30 disabled:opacity-60"
+                    >
+                      {gpsLoading
+                        ? 'Locating…'
+                        : gpsCoords
+                          ? 'Update GPS'
+                          : 'Use My GPS'}
+                    </button>
+                  </div>
+                </div>
+                {gpsCoords && (
+                  <p className="mt-1.5 font-mono text-[10px] text-sky-300">
+                    {gpsCoords.lat.toFixed(5)}° N, {gpsCoords.lng.toFixed(5)}° E (±
+                    {Math.round(gpsCoords.accuracy)}m) · Auto-matched to {location}
+                  </p>
+                )}
+                {gpsError && (
+                  <p className="mt-1.5 text-[11px] text-red-400">{gpsError}</p>
+                )}
               </div>
 
               {/* Description */}

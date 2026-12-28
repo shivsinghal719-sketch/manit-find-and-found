@@ -26,6 +26,9 @@ export interface DbItemRow {
   urgency: LostFoundItem['urgency'];
   saved_count: number;
   flag_count: number;
+  lat?: number | null;
+  lng?: number | null;
+  gps_accuracy?: number | null;
   gradient_fallback: string;
   created_at: string;
 }
@@ -65,6 +68,9 @@ export function mapDbItem(row: DbItemRow, currentUserId?: string | null): LostFo
     savedCount: row.saved_count,
     flagCount: row.flag_count,
     isMine: Boolean(currentUserId && row.poster_id === currentUserId),
+    lat: row.lat ?? undefined,
+    lng: row.lng ?? undefined,
+    gpsAccuracy: row.gps_accuracy ?? undefined,
     gradientFallback:
       row.gradient_fallback || 'from-violet-600/30 via-zinc-900 to-fuchsia-900/20',
   };

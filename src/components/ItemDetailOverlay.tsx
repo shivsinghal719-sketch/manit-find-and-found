@@ -345,6 +345,22 @@ export const ItemDetailOverlay: React.FC<ItemDetailOverlayProps> = ({
                     Spot: {item.specificSpot}
                   </p>
 
+                  {item.lat !== undefined && item.lng !== undefined && (
+                    <a
+                      href={`https://www.google.com/maps?q=${item.lat},${item.lng}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/10 px-3 py-1 font-mono text-[10px] font-semibold text-sky-400 transition hover:bg-sky-500/20"
+                    >
+                      <MapPin className="h-3 w-3" />
+                      <span>
+                        GPS Pin: {item.lat.toFixed(5)}°, {item.lng.toFixed(5)}°
+                        {item.gpsAccuracy ? ` (±${Math.round(item.gpsAccuracy)}m)` : ''}
+                      </span>
+                      <span className="ml-0.5 underline">Open Maps</span>
+                    </a>
+                  )}
+
                   <p className="mt-4 text-sm leading-relaxed text-[var(--text-secondary)]">
                     {item.description}
                   </p>
