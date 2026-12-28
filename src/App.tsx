@@ -113,18 +113,24 @@ export default function App() {
         const { data: sessionData } = await supabase!.auth.getSession();
         const sessionUser = sessionData.session?.user;
         if (sessionUser?.email) {
-          setUser({
-            id: sessionUser.id,
-            email: sessionUser.email,
-            name:
-              (sessionUser.user_metadata?.full_name as string) ||
-              sessionUser.email.split('@')[0],
-            rollNo:
-              (sessionUser.user_metadata?.roll_no as string) ||
-              sessionUser.email.split('@')[0].toUpperCase(),
-            verified: true,
-            joinedAt: sessionUser.created_at,
-          });
+          if (!sessionUser.email.toLowerCase().endsWith('@stu.manit.ac.in')) {
+            await supabase!.auth.signOut().catch(() => {});
+            setUser(null);
+            pushToast('Only @stu.manit.ac.in student Google accounts are allowed.', 'info');
+          } else {
+            setUser({
+              id: sessionUser.id,
+              email: sessionUser.email,
+              name:
+                (sessionUser.user_metadata?.full_name as string) ||
+                sessionUser.email.split('@')[0],
+              rollNo:
+                (sessionUser.user_metadata?.roll_no as string) ||
+                sessionUser.email.split('@')[0].toUpperCase(),
+              verified: true,
+              joinedAt: sessionUser.created_at,
+            });
+          }
         }
         const remoteItems = await fetchItemsFromSupabase(sessionUser?.id);
         setItems(remoteItems);
@@ -143,6 +149,12 @@ export default function App() {
       async (_event, session) => {
         const sessionUser = session?.user;
         if (sessionUser?.email) {
+          if (!sessionUser.email.toLowerCase().endsWith('@stu.manit.ac.in')) {
+            await supabase?.auth.signOut().catch(() => {});
+            setUser(null);
+            pushToast('Only @stu.manit.ac.in student Google accounts are allowed.', 'info');
+            return;
+          }
           setUser({
             id: sessionUser.id,
             email: sessionUser.email,
