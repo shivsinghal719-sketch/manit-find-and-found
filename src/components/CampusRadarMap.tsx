@@ -1,16 +1,19 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import * as maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   MapPin,
   ShieldCheck,
   X,
   ArrowDown,
-  Box,
+  Maximize2,
+  Minimize2,
   Crosshair,
-  ZoomIn,
-  ZoomOut,
   RotateCcw,
   Navigation,
+  Box,
+  Layers,
 } from 'lucide-react';
 import {
   CAMPUS_LOCATIONS,
@@ -27,25 +30,84 @@ interface CampusRadarMapProps {
   onClose: () => void;
 }
 
-interface BuildingSpec {
-  x: number; // % left on ground plane
-  y: number; // % top on ground plane
-  w: number; // px width
-  d: number; // px depth
-  h: number; // px extrusion height in 3D
-  color: string;
-}
+const MANIT_CENTER: [number, number] = [77.4083, 23.2134];
 
-const BUILDING_SPECS: Record<CampusLocation, BuildingSpec> = {
-  'Main Gate': { x: 16, y: 24, w: 56, d: 32, h: 24, color: '#6366f1' },
-  'Auditorium': { x: 46, y: 20, w: 66, d: 44, h: 32, color: '#a855f7' },
-  'Academic Block': { x: 28, y: 48, w: 78, d: 46, h: 42, color: '#3b82f6' },
-  'Library (LRC)': { x: 56, y: 38, w: 72, d: 48, h: 48, color: '#8b5cf6' },
-  'Canteen / SAC': { x: 64, y: 62, w: 62, d: 40, h: 28, color: '#f59e0b' },
-  'Sports Complex': { x: 24, y: 74, w: 76, d: 44, h: 22, color: '#10b981' },
-  'Hostel Block': { x: 82, y: 72, w: 68, d: 52, h: 46, color: '#ec4899' },
-  'Other': { x: 82, y: 26, w: 48, d: 38, h: 20, color: '#64748b' },
-};
+const STYLE_LIBERTY = 'https://tiles.openfreemap.org/styles/liberty';
+const STYLE_DARK = 'https://tiles.openfreemap.org/styles/dark';
+
+function ensure3DBuildingLayer(map: maplibregl.Map, darkStyle: boolean) {
+  const style = map.getStyle();
+  if (!style?.layers) return;
+
+  // Check if OpenFreeMap's built-in 3d building layer already exists
+  const existing3d = style.layers.find((l: maplibregl.LayerSpecification) => l.type === 'fill-extrusion');
+  if (existing3d) {
+    try {
+      map.setPaintProperty(
+        existing3d.id,
+        'fill-extrusion-opacity',
+        0.92,
+      );
+    } catch {
+      // ignore if read-only expression
+    }
+    return;
+  }
+
+  // Otherwise add a crisp 3D extrusion layer over the openmaptiles building source
+  const sourceName = style.sources?.openmaptiles
+    ? 'openmaptiles'
+    : Object.keys(style.sources || {}).find(
+        (k) => style.sources[k]?.type === 'vector',
+      );
+  if (!sourceName) return;
+
+  const firstSymbolLayer = style.layers.find(
+    (l: maplibregl.LayerSpecification) =>
+      l.type === 'symbol' && (l.layout as Record<string, unknown>)?.['text-field'],
+  )?.id;
+
+  if (!map.getLayer('manit-3d-buildings')) {
+    map.addLayer(
+      {
+        id: 'manit-3d-buildings',
+        source: sourceName,
+        'source-layer': 'building',
+        type: 'fill-extrusion',
+        minzoom: 13.5,
+        paint: {
+          'fill-extrusion-color': darkStyle
+            ? [
+                'interpolate',
+                ['linear'],
+                ['coalesce', ['get', 'render_height'], 12],
+                0,
+                '#312e81',
+                20,
+                '#6d28d9',
+                45,
+                '#a78bfa',
+              ]
+            : [
+                'interpolate',
+                ['linear'],
+                ['coalesce', ['get', 'render_height'], 12],
+                0,
+                '#d6d3d1',
+                15,
+                '#c4b5fd',
+                35,
+                '#818cf8',
+              ],
+          'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 12],
+          'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+          'fill-extrusion-opacity': 0.88,
+        },
+      },
+      firstSymbolLayer,
+    );
+  }
+}
 
 export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
   items,
@@ -54,11 +116,16 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
   onSelectItem,
   onClose,
 }) => {
-  const [hoveredLoc, setHoveredLoc] = useState<CampusLocation | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const markersRef = useRef<maplibregl.Marker[]>([]);
+  const userMarkerRef = useRef<maplibregl.Marker | null>(null);
+
+  const [expanded, setExpanded] = useState(false);
   const [is3D, setIs3D] = useState(true);
-  const [rotX, setRotX] = useState(52);
-  const [rotZ, setRotZ] = useState(-24);
-  const [zoom, setZoom] = useState(0.95);
+  const [darkMap, setDarkMap] = useState(false);
+  const [mapReady, setMapReady] = useState(false);
+  const [mapError, setMapError] = useState('');
   const [userGps, setUserGps] = useState<{
     lat: number;
     lng: number;
@@ -67,15 +134,6 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
   } | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsError, setGpsError] = useState('');
-
-  const dragRef = useRef<{
-    dragging: boolean;
-    startX: number;
-    startY: number;
-    origRotX: number;
-    origRotZ: number;
-    moved: boolean;
-  }>({ dragging: false, startX: 0, startY: 0, origRotX: 52, origRotZ: -24, moved: false });
 
   const getLocItems = (loc: CampusLocation) =>
     items.filter((i) => i.location === loc && i.status !== 'returned');
@@ -89,40 +147,227 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
     };
   };
 
-  const activeLocName =
-    hoveredLoc ?? (selectedLocation !== 'All' ? selectedLocation : null);
-  const activeInfo = activeLocName
-    ? CAMPUS_LOCATIONS.find((l) => l.name === activeLocName) ?? null
-    : null;
-  const activeItems = activeLocName ? getLocItems(activeLocName) : [];
+  const activeInfo =
+    selectedLocation !== 'All'
+      ? CAMPUS_LOCATIONS.find((l) => l.name === selectedLocation) ?? null
+      : null;
+  const activeItems = activeInfo ? getLocItems(activeInfo.name) : [];
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!is3D) return;
-    if ((e.target as HTMLElement).closest('button')) return;
-    dragRef.current = {
-      dragging: true,
-      startX: e.clientX,
-      startY: e.clientY,
-      origRotX: rotX,
-      origRotZ: rotZ,
-      moved: false,
+  // Initialize real 3D MapLibre map centered on MANIT Bhopal
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
+
+    try {
+      const map = new maplibregl.Map({
+        container: containerRef.current,
+        style: darkMap ? STYLE_DARK : STYLE_LIBERTY,
+        center: MANIT_CENTER,
+        zoom: 15.8,
+        pitch: 58,
+        bearing: -20,
+        maxPitch: 82,
+        attributionControl: false,
+      });
+
+      map.addControl(
+        new maplibregl.NavigationControl({ visualizePitch: true }),
+        'top-right',
+      );
+      map.addControl(
+        new maplibregl.AttributionControl({ compact: true }),
+        'bottom-right',
+      );
+
+      map.on('load', () => {
+        ensure3DBuildingLayer(map, darkMap);
+        setMapReady(true);
+      });
+
+      map.on('style.load', () => {
+        ensure3DBuildingLayer(map, darkMap);
+      });
+
+      map.on('error', (ev: { error?: unknown }) => {
+        if (ev?.error && String(ev.error).toLowerCase().includes('webgl')) {
+          setMapError(
+            'WebGL is unavailable in this browser environment. Try enabling hardware acceleration to view real 3D buildings.',
+          );
+        }
+      });
+
+      mapRef.current = map;
+    } catch (err) {
+      setMapError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to initialize 3D map viewer.',
+      );
+    }
+
+    return () => {
+      markersRef.current.forEach((m) => m.remove());
+      markersRef.current = [];
+      userMarkerRef.current?.remove();
+      userMarkerRef.current = null;
+      mapRef.current?.remove();
+      mapRef.current = null;
     };
-    e.currentTarget.setPointerCapture(e.pointerId);
+  }, []);
+
+  // Switch map style (Liberty detailed 3D vs Dark 3D)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    map.setStyle(darkMap ? STYLE_DARK : STYLE_LIBERTY);
+  }, [darkMap]);
+
+  // Resize map smoothly & tilt camera on Expand / Collapse
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const t = window.setTimeout(() => {
+      map.resize();
+      if (expanded && is3D) {
+        map.easeTo({ pitch: 64, zoom: Math.max(map.getZoom(), 16.2), duration: 700 });
+      }
+    }, 180);
+    return () => window.clearTimeout(t);
+  }, [expanded]);
+
+  // Toggle 3D / 2D camera pitch
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    map.easeTo({
+      pitch: is3D ? (expanded ? 64 : 58) : 0,
+      bearing: is3D ? -20 : 0,
+      duration: 600,
+    });
+  }, [is3D]);
+
+  // Lock body scroll when fullscreen expanded & support Escape to collapse
+  useEffect(() => {
+    if (!expanded) return;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExpanded(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = '';
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [expanded]);
+
+  // Render live building zone markers + exact GPS item pins
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    markersRef.current.forEach((m) => m.remove());
+    markersRef.current = [];
+
+    // Campus Zone Markers
+    CAMPUS_LOCATIONS.forEach((loc) => {
+      const counts = countByLoc(loc.name);
+      const isSelected = selectedLocation === loc.name;
+      const dotColor =
+        counts.lost > 0 && counts.found === 0
+          ? '#ef4444'
+          : counts.found > 0 && counts.lost === 0
+            ? '#10b981'
+            : counts.total > 0
+              ? '#f59e0b'
+              : '#71717a';
+
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.setAttribute(
+        'aria-label',
+        `${loc.name}: ${counts.lost} lost, ${counts.found} found`,
+      );
+      el.style.cssText = `
+        display:flex;flex-direction:column;align-items:center;cursor:pointer;
+        border:none;background:transparent;padding:0;transform-origin:bottom center;
+        transition:transform 150ms ease;
+      `;
+      el.innerHTML = `
+        <div style="
+          display:flex;align-items:center;gap:5px;padding:4px 9px;border-radius:999px;
+          background:${isSelected ? '#7c3aed' : 'rgba(15,15,22,0.9)'};
+          border:2px solid ${isSelected ? '#ffffff' : 'rgba(255,255,255,0.45)'};
+          color:#fff;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:700;
+          box-shadow:0 8px 22px rgba(0,0,0,0.45);white-space:nowrap;
+        ">
+          <span style="width:7px;height:7px;border-radius:50%;background:${dotColor};display:inline-block;"></span>
+          <span>${loc.short}</span>
+          <span style="opacity:.85;">${counts.total}</span>
+        </div>
+        <div style="width:2px;height:14px;background:${isSelected ? '#a78bfa' : 'rgba(255,255,255,0.6)'};"></div>
+        <div style="width:7px;height:7px;border-radius:50%;background:${dotColor};border:1.5px solid #fff;box-shadow:0 0 10px ${dotColor};"></div>
+      `;
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        onSelectLocation(isSelected ? 'All' : loc.name);
+        map.flyTo({
+          center: [loc.lng, loc.lat],
+          zoom: 17.1,
+          pitch: is3D ? 66 : 0,
+          duration: 900,
+        });
+      });
+
+      const marker = new maplibregl.Marker({ element: el, anchor: 'bottom' })
+        .setLngLat([loc.lng, loc.lat])
+        .addTo(map);
+      markersRef.current.push(marker);
+    });
+
+    // Exact GPS-pinned item markers
+    items
+      .filter((it) => it.status !== 'returned' && it.lat !== undefined && it.lng !== undefined)
+      .forEach((it) => {
+        const el = document.createElement('button');
+        el.type = 'button';
+        el.title = `GPS Pin: ${it.title}`;
+        el.style.cssText = `
+          width:22px;height:22px;border-radius:50%;border:2px solid #fff;
+          background:${it.status === 'lost' ? '#ef4444' : '#10b981'};
+          box-shadow:0 0 0 4px rgba(56,189,248,0.45),0 6px 16px rgba(0,0,0,0.5);
+          cursor:pointer;display:flex;align-items:center;justify-content:center;color:#fff;font-size:10px;font-weight:900;
+        `;
+        el.textContent = it.status === 'lost' ? '!' : '✓';
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          onSelectItem?.(it);
+        });
+        const marker = new maplibregl.Marker({ element: el })
+          .setLngLat([it.lng!, it.lat!])
+          .addTo(map);
+        markersRef.current.push(marker);
+      });
+  }, [items, selectedLocation, mapReady, is3D]);
+
+  const handleFlyToZone = (locName: CampusLocation) => {
+    const loc = CAMPUS_LOCATIONS.find((l) => l.name === locName);
+    if (!loc) return;
+    onSelectLocation(selectedLocation === locName ? 'All' : locName);
+    mapRef.current?.flyTo({
+      center: [loc.lng, loc.lat],
+      zoom: 17,
+      pitch: is3D ? 66 : 0,
+      duration: 850,
+    });
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current.dragging || !is3D) return;
-    const dx = e.clientX - dragRef.current.startX;
-    const dy = e.clientY - dragRef.current.startY;
-    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragRef.current.moved = true;
-    const nextZ = Math.max(-75, Math.min(75, dragRef.current.origRotZ - dx * 0.35));
-    const nextX = Math.max(20, Math.min(68, dragRef.current.origRotX - dy * 0.25));
-    setRotZ(nextZ);
-    setRotX(nextX);
-  };
-
-  const handlePointerUp = () => {
-    dragRef.current.dragging = false;
+  const handleResetView = () => {
+    mapRef.current?.flyTo({
+      center: MANIT_CENTER,
+      zoom: expanded ? 16.2 : 15.8,
+      pitch: is3D ? (expanded ? 64 : 58) : 0,
+      bearing: is3D ? -20 : 0,
+      duration: 750,
+    });
   };
 
   const handleLocateMe = () => {
@@ -140,6 +385,23 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
         setUserGps({ lat, lng, accuracy: pos.coords.accuracy, nearest });
         onSelectLocation(nearest);
         setGpsLoading(false);
+
+        const map = mapRef.current;
+        if (map) {
+          userMarkerRef.current?.remove();
+          const el = document.createElement('div');
+          el.style.cssText = `
+            display:flex;flex-direction:column;align-items:center;
+          `;
+          el.innerHTML = `
+            <span style="padding:2px 6px;border-radius:999px;background:#0ea5e9;color:#fff;font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:700;margin-bottom:2px;box-shadow:0 4px 12px rgba(14,165,233,0.6);">YOU</span>
+            <span style="width:14px;height:14px;border-radius:50%;background:#0ea5e9;border:2.5px solid #fff;box-shadow:0 0 0 6px rgba(14,165,233,0.3);"></span>
+          `;
+          userMarkerRef.current = new maplibregl.Marker({ element: el, anchor: 'bottom' })
+            .setLngLat([lng, lat])
+            .addTo(map);
+          map.flyTo({ center: [lng, lat], zoom: 17.3, pitch: is3D ? 64 : 0, duration: 900 });
+        }
       },
       (err) => {
         setGpsLoading(false);
@@ -153,17 +415,13 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
     );
   };
 
-  const handleResetView = () => {
-    setRotX(52);
-    setRotZ(-24);
-    setZoom(0.95);
-    setIs3D(true);
-  };
-
   const handleJumpToFeed = () => {
-    document
-      .getElementById('campus-feed')
-      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (expanded) setExpanded(false);
+    window.setTimeout(() => {
+      document
+        .getElementById('campus-feed')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
   };
 
   return (
@@ -171,26 +429,34 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
       initial={{ opacity: 0, y: -12 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -12 }}
-      transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-      className="relative z-10 mx-auto max-w-7xl px-4 pb-6 sm:px-6"
+      transition={{ duration: 0.25 }}
+      className={
+        expanded
+          ? 'fixed inset-0 z-50 flex flex-col bg-[var(--bg)] p-2 sm:p-4'
+          : 'relative z-10 mx-auto max-w-7xl px-4 pb-6 sm:px-6'
+      }
     >
-      <div className="rounded-3xl border border-[var(--border)] bg-[var(--bg-surface)]/95 p-4 backdrop-blur-xl sm:p-6">
-        {/* Header & 3D Controls */}
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div
+        className={`flex flex-col rounded-3xl border border-[var(--border)] bg-[var(--bg-surface)]/95 p-3 backdrop-blur-xl sm:p-5 ${
+          expanded ? 'h-full w-full' : ''
+        }`}
+      >
+        {/* Top Controls Bar */}
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <Box className="h-4 w-4 shrink-0 text-violet-400" />
               <h2 className="font-display text-base font-black uppercase tracking-tight sm:text-lg">
-                3D MANIT Campus Map
+                Real 3D MANIT Bhopal Map
               </h2>
-              <span className="hidden rounded-full bg-violet-500/15 px-2 py-0.5 font-mono text-[9px] font-bold uppercase text-violet-300 sm:inline">
-                Interactive
+              <span className="hidden rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[9px] font-bold uppercase text-emerald-400 sm:inline">
+                Live OSM 3D
               </span>
             </div>
             <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-              {is3D
-                ? 'Drag to rotate the 3D campus · Click any building pin to filter · Use GPS to locate yourself.'
-                : 'Flat radar view · Tap any building pin or use GPS to pinpoint your nearest zone.'}
+              {expanded
+                ? 'Right-drag (or two-finger drag) to tilt & orbit real 3D buildings · Click any pin to inspect.'
+                : 'Click the map or Expand 3D for full-screen real 3D buildings of MANIT Bhopal.'}
             </p>
           </div>
 
@@ -214,36 +480,47 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
                   : 'border-[var(--border)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
               }`}
             >
-              {is3D ? '3D View' : '2D View'}
+              {is3D ? '3D Tilt' : '2D Flat'}
             </button>
 
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.min(1.3, Number((z + 0.1).toFixed(2))))}
-              className="glass-pill rounded-full p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              aria-label="Zoom in"
-              title="Zoom in"
+              onClick={() => setDarkMap((d) => !d)}
+              className="glass-pill flex items-center gap-1 rounded-full px-2.5 py-1.5 font-mono text-[10px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              title="Switch map theme"
             >
-              <ZoomIn className="h-3.5 w-3.5" />
+              <Layers className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{darkMap ? 'Dark' : 'Liberty'}</span>
             </button>
+
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.max(0.65, Number((z - 0.1).toFixed(2))))}
-              className="glass-pill rounded-full p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              aria-label="Zoom out"
-              title="Zoom out"
+              onClick={() => setExpanded((e) => !e)}
+              className="btn-bevel flex items-center gap-1.5 rounded-full px-3 py-1.5 font-mono text-[10px] font-bold"
             >
-              <ZoomOut className="h-3.5 w-3.5" />
+              {expanded ? (
+                <>
+                  <Minimize2 className="h-3.5 w-3.5" />
+                  <span>Collapse</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  <span>Expand 3D</span>
+                </>
+              )}
             </button>
+
             <button
               type="button"
               onClick={handleResetView}
               className="glass-pill rounded-full p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              aria-label="Reset 3D camera"
+              aria-label="Reset camera"
               title="Reset view"
             >
               <RotateCcw className="h-3.5 w-3.5" />
             </button>
+
             <button
               type="button"
               onClick={onClose}
@@ -257,7 +534,7 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
 
         {(userGps || gpsError) && (
           <div
-            className={`mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2 text-xs ${
+            className={`mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2 text-xs ${
               gpsError
                 ? 'border-red-500/30 bg-red-500/10 text-red-400'
                 : 'border-sky-500/30 bg-sky-500/10 text-sky-300'
@@ -270,8 +547,8 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
                 <Navigation className="h-3.5 w-3.5 shrink-0 text-sky-400" />
                 <span>
                   GPS: {userGps?.lat.toFixed(5)}°, {userGps?.lng.toFixed(5)}° (±
-                  {Math.round(userGps?.accuracy || 0)}m) · Nearest zone:{' '}
-                  <strong className="text-white">{userGps?.nearest}</strong>
+                  {Math.round(userGps?.accuracy || 0)}m) · Nearest:{' '}
+                  <strong>{userGps?.nearest}</strong>
                 </span>
               </div>
             )}
@@ -288,265 +565,49 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
           </div>
         )}
 
-        <div className="grid gap-5 lg:grid-cols-12">
-          {/* Interactive 3D Viewport */}
+        {/* Map + Side Panel */}
+        <div
+          className={`grid gap-4 lg:grid-cols-12 ${
+            expanded ? 'min-h-0 flex-1' : ''
+          }`}
+        >
+          {/* Real 3D Map Container */}
           <div
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            style={{ perspective: is3D ? '1100px' : 'none' }}
-            className={`relative flex h-[340px] w-full select-none items-center justify-center overflow-hidden rounded-2xl border border-[var(--border)] bg-[radial-gradient(ellipse_at_center,#171426_0%,#09090d_72%)] sm:h-[390px] lg:col-span-8 ${
-              is3D ? 'cursor-grab active:cursor-grabbing' : ''
+            onClick={() => {
+              if (!expanded) setExpanded(true);
+            }}
+            className={`relative overflow-hidden rounded-2xl border border-[var(--border)] bg-zinc-900 lg:col-span-8 ${
+              expanded ? 'min-h-[320px] h-full' : 'h-[340px] cursor-pointer sm:h-[400px]'
             }`}
           >
-            {/* 3D Transformed Campus Ground Plane */}
-            <div
-              style={{
-                width: '540px',
-                height: '360px',
-                transformStyle: 'preserve-3d',
-                transform: is3D
-                  ? `scale(${zoom}) rotateX(${rotX}deg) rotateZ(${rotZ}deg)`
-                  : `scale(${Math.min(zoom, 0.92)})`,
-                transition: dragRef.current.dragging
-                  ? 'none'
-                  : 'transform 0.45s cubic-bezier(0.22, 1, 0.36, 1)',
-              }}
-              className="relative shrink-0 rounded-[28px] border border-violet-400/25 bg-[#101018]/95 shadow-[0_35px_90px_rgba(0,0,0,0.85)]"
-            >
-              {/* Thick 3D slab edge underneath ground plane */}
-              {is3D && (
-                <div
-                  style={{
-                    transform: 'translateZ(-16px)',
-                  }}
-                  className="pointer-events-none absolute inset-0 rounded-[28px] border border-violet-500/20 bg-[#07070b] shadow-[0_0_60px_rgba(139,92,246,0.16)]"
-                />
-              )}
+            <div ref={containerRef} className="h-full w-full" />
 
-              {/* Campus ground grid */}
-              <div
-                className="pointer-events-none absolute inset-0 rounded-[28px] opacity-30"
-                style={{
-                  backgroundImage:
-                    'linear-gradient(to right, rgba(167,139,250,0.22) 1px, transparent 1px), linear-gradient(to bottom, rgba(167,139,250,0.22) 1px, transparent 1px)',
-                  backgroundSize: '36px 36px',
-                }}
-              />
+            {!mapReady && !mapError && (
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/85 text-center">
+                <Box className="h-8 w-8 animate-pulse text-violet-400" />
+                <p className="mt-2 font-mono text-xs text-zinc-300">
+                  Loading real 3D buildings of MANIT Bhopal…
+                </p>
+              </div>
+            )}
 
-              {/* Circular Campus Radar Rings */}
-              <div className="pointer-events-none absolute left-1/2 top-1/2 h-[140px] w-[140px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-dashed border-violet-400/25" />
-              <div className="pointer-events-none absolute left-1/2 top-1/2 h-[250px] w-[250px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/10" />
+            {mapError && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/95 p-6 text-center">
+                <MapPin className="h-8 w-8 text-amber-400" />
+                <p className="mt-2 text-sm font-bold text-white">3D Map Error</p>
+                <p className="mt-1 max-w-sm text-xs text-zinc-400">{mapError}</p>
+              </div>
+            )}
 
-              {/* Rotating radar beam on ground plane */}
-              <motion.div
-                animate={{ rotate: 360 }}
-                transition={{ duration: 10, repeat: Infinity, ease: 'linear' }}
-                className="pointer-events-none absolute left-1/2 top-1/2 h-[320px] w-[320px] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-25"
-                style={{
-                  background:
-                    'conic-gradient(from 0deg, rgba(167,139,250,0.45) 0deg, rgba(167,139,250,0.06) 45deg, transparent 70deg, transparent 360deg)',
-                }}
-              />
-
-              {/* Glowing Campus Roads SVG */}
-              <svg
-                viewBox="0 0 100 100"
-                preserveAspectRatio="none"
-                className="pointer-events-none absolute inset-0 h-full w-full opacity-60"
-              >
-                <line x1="16" y1="24" x2="46" y2="20" stroke="#8b5cf6" strokeWidth="0.6" strokeDasharray="1.8 1.5" />
-                <line x1="16" y1="24" x2="28" y2="48" stroke="#64748b" strokeWidth="0.6" />
-                <line x1="28" y1="48" x2="56" y2="38" stroke="#8b5cf6" strokeWidth="0.7" strokeDasharray="1.8 1.5" />
-                <line x1="56" y1="38" x2="64" y2="62" stroke="#94a3b8" strokeWidth="0.6" />
-                <line x1="64" y1="62" x2="82" y2="72" stroke="#8b5cf6" strokeWidth="0.7" strokeDasharray="1.8 1.5" />
-                <line x1="28" y1="48" x2="24" y2="74" stroke="#64748b" strokeWidth="0.6" />
-                <line x1="46" y1="20" x2="56" y2="38" stroke="#64748b" strokeWidth="0.55" />
-                <line x1="56" y1="38" x2="82" y2="26" stroke="#64748b" strokeWidth="0.45" strokeDasharray="1.2 1.5" />
-              </svg>
-
-              {/* Extruded 3D Buildings + Floating Pins */}
-              {CAMPUS_LOCATIONS.map((loc) => {
-                const b = BUILDING_SPECS[loc.name];
-                const counts = countByLoc(loc.name);
-                const isSelected = selectedLocation === loc.name;
-                const isHovered = hoveredLoc === loc.name;
-                const isUserHere = userGps?.nearest === loc.name;
-                const pinColor =
-                  counts.lost > 0 && counts.found === 0
-                    ? 'bg-red-500'
-                    : counts.found > 0 && counts.lost === 0
-                      ? 'bg-emerald-500'
-                      : counts.total > 0
-                        ? 'bg-amber-400'
-                        : 'bg-zinc-500';
-                const extrudeH = is3D ? b.h + (isSelected ? 14 : isHovered ? 6 : 0) : 0;
-
-                return (
-                  <div
-                    key={loc.name}
-                    style={{
-                      left: `${b.x}%`,
-                      top: `${b.y}%`,
-                      width: `${b.w}px`,
-                      height: `${b.d}px`,
-                      transformStyle: 'preserve-3d',
-                      transform: 'translate(-50%, -50%)',
-                    }}
-                    className="absolute"
-                  >
-                    {/* Ground shadow */}
-                    <div
-                      className="pointer-events-none absolute inset-0 rounded-lg blur-md transition-opacity"
-                      style={{
-                        background: isSelected ? b.color : 'rgba(0,0,0,0.65)',
-                        opacity: isSelected ? 0.55 : 0.45,
-                      }}
-                    />
-
-                    {/* Extruded 3D front wall */}
-                    {is3D && (
-                      <div
-                        style={{
-                          height: `${extrudeH}px`,
-                          bottom: 0,
-                          left: 0,
-                          right: 0,
-                          transformOrigin: 'bottom',
-                          transform: 'rotateX(-90deg)',
-                          background: `linear-gradient(to top, rgba(9,9,13,0.92), ${b.color}88)`,
-                        }}
-                        className="pointer-events-none absolute rounded-b-sm border border-white/15"
-                      />
-                    )}
-
-                    {/* Extruded 3D right wall */}
-                    {is3D && (
-                      <div
-                        style={{
-                          width: `${extrudeH}px`,
-                          top: 0,
-                          bottom: 0,
-                          right: 0,
-                          transformOrigin: 'right',
-                          transform: 'rotateY(90deg)',
-                          background: `linear-gradient(to left, rgba(9,9,13,0.9), ${b.color}55)`,
-                        }}
-                        className="pointer-events-none absolute border border-white/10"
-                      />
-                    )}
-
-                    {/* Extruded 3D left wall */}
-                    {is3D && (
-                      <div
-                        style={{
-                          width: `${extrudeH}px`,
-                          top: 0,
-                          bottom: 0,
-                          left: 0,
-                          transformOrigin: 'left',
-                          transform: 'rotateY(-90deg)',
-                          background: `linear-gradient(to right, rgba(9,9,13,0.85), ${b.color}66)`,
-                        }}
-                        className="pointer-events-none absolute border border-white/10"
-                      />
-                    )}
-
-                    {/* Building Roof (clickable) */}
-                    <button
-                      type="button"
-                      onClick={() => onSelectLocation(isSelected ? 'All' : loc.name)}
-                      onMouseEnter={() => setHoveredLoc(loc.name)}
-                      onMouseLeave={() => setHoveredLoc(null)}
-                      style={{
-                        transform: is3D ? `translateZ(${extrudeH}px)` : 'none',
-                        background: isSelected
-                          ? `linear-gradient(135deg, ${b.color}, #7c3aed)`
-                          : `linear-gradient(135deg, ${b.color}cc, rgba(24,24,32,0.92))`,
-                        boxShadow: isSelected
-                          ? `0 0 22px ${b.color}`
-                          : 'inset 0 1px 0 rgba(255,255,255,0.28)',
-                      }}
-                      aria-label={`${loc.name}: ${counts.lost} lost, ${counts.found} found`}
-                      className={`absolute inset-0 flex flex-col items-center justify-center rounded-lg border transition-all duration-300 focus:outline-none ${
-                        isSelected
-                          ? 'border-white'
-                          : isHovered
-                            ? 'border-white/80'
-                            : 'border-white/25'
-                      }`}
-                    >
-                      <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-white drop-shadow">
-                        {loc.short}
-                      </span>
-                    </button>
-
-                    {/* Floating Vertical Pin Beacon */}
-                    <button
-                      type="button"
-                      onClick={() => onSelectLocation(isSelected ? 'All' : loc.name)}
-                      onMouseEnter={() => setHoveredLoc(loc.name)}
-                      onMouseLeave={() => setHoveredLoc(null)}
-                      style={{
-                        left: '50%',
-                        top: '50%',
-                        transform: is3D
-                          ? `translate(-50%, -50%) translateZ(${extrudeH + 26}px) rotateZ(${-rotZ}deg) rotateX(${-rotX}deg)`
-                          : 'translate(-50%, -145%)',
-                      }}
-                      className="pointer-events-auto absolute z-20 flex flex-col items-center focus:outline-none"
-                    >
-                      <div className="relative flex items-center">
-                        {counts.total > 0 && (
-                          <span
-                            className={`pointer-events-none absolute -inset-1.5 animate-ping rounded-full opacity-35 ${pinColor}`}
-                          />
-                        )}
-                        <span
-                          className={`relative flex h-6 min-w-[30px] items-center justify-center gap-1 rounded-full border-2 px-1.5 font-mono text-[10px] font-bold text-white shadow-xl ${
-                            isSelected
-                              ? 'scale-110 border-white bg-violet-600'
-                              : 'border-white/40 bg-zinc-950/90'
-                          }`}
-                        >
-                          <span className={`h-1.5 w-1.5 rounded-full ${pinColor}`} />
-                          {counts.total}
-                        </span>
-                      </div>
-
-                      {isUserHere && (
-                        <span className="mt-1 rounded-full bg-sky-500 px-1.5 py-0.5 font-mono text-[8px] font-bold uppercase text-white shadow-lg">
-                          YOU
-                        </span>
-                      )}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Bottom HUD overlay */}
-            <div className="pointer-events-none absolute bottom-2.5 left-2.5 flex flex-wrap items-center gap-2.5 rounded-full border border-white/10 bg-black/80 px-3 py-1 font-mono text-[10px] text-zinc-300 backdrop-blur-md">
-              <span className="flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-red-500" /> Lost
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" /> Found
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-amber-400" /> Both
-              </span>
-              {is3D && (
-                <span className="hidden text-zinc-400 sm:inline">
-                  · Drag to orbit ({Math.round(rotZ)}°)
-                </span>
-              )}
-            </div>
+            {!expanded && mapReady && (
+              <div className="pointer-events-none absolute bottom-3 left-3 rounded-full border border-white/20 bg-black/75 px-3 py-1 font-mono text-[10px] font-semibold text-white backdrop-blur-md">
+                Click map to expand full-screen 3D ↗
+              </div>
+            )}
           </div>
 
           {/* Right Info & Active Items Panel */}
-          <div className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)]/60 p-4 lg:col-span-4">
+          <div className="flex flex-col justify-between overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)]/60 p-4 lg:col-span-4">
             <AnimatePresence mode="wait">
               {activeInfo ? (
                 <motion.div
@@ -561,18 +622,16 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
                     <div className="flex items-center gap-1.5 text-violet-400">
                       <MapPin className="h-4 w-4" />
                       <span className="font-mono text-[11px] uppercase tracking-wider">
-                        {selectedLocation === activeInfo.name ? 'Filtered Zone' : 'Preview Zone'}
+                        Selected Building
                       </span>
                     </div>
-                    {selectedLocation === activeInfo.name && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectLocation('All')}
-                        className="font-mono text-[10px] text-[var(--text-muted)] underline hover:text-[var(--text-primary)]"
-                      >
-                        Clear
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => onSelectLocation('All')}
+                      className="font-mono text-[10px] text-[var(--text-muted)] underline hover:text-[var(--text-primary)]"
+                    >
+                      Clear
+                    </button>
                   </div>
                   <h3 className="mt-1 font-display text-lg font-black sm:text-xl">
                     {activeInfo.name}
@@ -594,12 +653,15 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
                   </div>
 
                   {activeItems.length > 0 && (
-                    <div className="mt-3 max-h-28 space-y-1.5 overflow-y-auto pr-1">
-                      {activeItems.slice(0, 4).map((it) => (
+                    <div className="mt-3 max-h-36 space-y-1.5 overflow-y-auto pr-1">
+                      {activeItems.map((it) => (
                         <button
                           key={it.id}
                           type="button"
-                          onClick={() => onSelectItem?.(it)}
+                          onClick={() => {
+                            if (expanded) setExpanded(false);
+                            onSelectItem?.(it);
+                          }}
                           className="flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-left text-[11px] transition hover:border-violet-400/60"
                         >
                           <span className="flex min-w-0 items-center gap-1.5 truncate font-medium">
@@ -632,16 +694,14 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
                     </p>
                   </div>
 
-                  {selectedLocation === activeInfo.name && (
-                    <button
-                      type="button"
-                      onClick={handleJumpToFeed}
-                      className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-full bg-violet-600 py-2 text-xs font-bold text-white transition hover:bg-violet-500"
-                    >
-                      <span>View {activeItems.length} in Feed</span>
-                      <ArrowDown className="h-3.5 w-3.5" />
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={handleJumpToFeed}
+                    className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-full bg-violet-600 py-2 text-xs font-bold text-white transition hover:bg-violet-500"
+                  >
+                    <span>View {activeItems.length} in Feed</span>
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </button>
                 </motion.div>
               ) : (
                 <motion.div
@@ -653,26 +713,24 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
                 >
                   <ShieldCheck className="h-7 w-7 text-emerald-400" />
                   <h3 className="mt-2.5 font-display text-lg font-bold">
-                    3D Campus Safety Map
+                    Real 3D MANIT Bhopal Map
                   </h3>
                   <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
-                    Rotate the 3D MANIT campus to inspect building hotspots, or tap{' '}
-                    <strong>Locate Me</strong> to pinpoint your exact GPS coordinates and jump to
-                    the nearest building.
+                    Powered by live OpenStreetMap 3D building extrusions (zero API key needed).
+                    Click any zone pill below to fly directly to that building in 3D, or tap{' '}
+                    <strong>Locate Me</strong> to pinpoint your exact GPS coordinates.
                   </p>
                 </motion.div>
               )}
             </AnimatePresence>
 
-            {/* Quick Zone Chips */}
+            {/* Quick Zone Pills */}
             <div className="mt-4 flex flex-wrap gap-1.5">
               {CAMPUS_LOCATIONS.map((loc) => (
                 <button
                   key={loc.name}
                   type="button"
-                  onClick={() =>
-                    onSelectLocation(selectedLocation === loc.name ? 'All' : loc.name)
-                  }
+                  onClick={() => handleFlyToZone(loc.name)}
                   className={`rounded-full px-2.5 py-1 font-mono text-[10px] transition ${
                     selectedLocation === loc.name
                       ? 'bg-violet-500 text-white'
