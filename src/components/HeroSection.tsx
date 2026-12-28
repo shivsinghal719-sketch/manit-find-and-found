@@ -63,7 +63,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             <p className="mt-5 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)] sm:text-base">
               A rebuilt, motion-powered Lost &amp; Found built specifically for MANITians.
               Personal emails stay hidden, ID cards auto-blur for privacy, and claims unlock
-              only through challenge verification and safe handover OTPs.
+              only through email OTP verification and safe desk handover approval.
             </p>
           </BlurReveal>
 
@@ -109,7 +109,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               </span>
               <span className="flex items-center gap-1.5">
                 <Lock className="h-3.5 w-3.5 text-amber-400" />
-                6-Digit Handover OTP
+                Email OTP Verification
               </span>
             </div>
           </BlurReveal>
@@ -166,7 +166,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                   <AnimatedCounter value={stats.found} />
                 </div>
                 <div className="mt-1 text-[11px] text-[var(--text-secondary)]">
-                  Awaiting claim OTP
+                  Awaiting claim review
                 </div>
               </div>
 

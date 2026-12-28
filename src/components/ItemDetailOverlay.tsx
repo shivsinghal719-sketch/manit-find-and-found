@@ -7,7 +7,6 @@ import {
   Eye,
   EyeOff,
   Flag,
-  KeyRound,
   Lock,
   MapPin,
   Send,
@@ -15,7 +14,6 @@ import {
   ShieldCheck,
   Tag,
   AlertTriangle,
-  Copy,
   Check,
   Trash2,
 } from 'lucide-react';
@@ -397,31 +395,21 @@ export const ItemDetailOverlay: React.FC<ItemDetailOverlayProps> = ({
                         Safely Returned to Owner
                       </h3>
                       <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                        Verified via campus handover OTP at {item.safeHandoverZone}.
+                        Returned safely to the owner at {item.safeHandoverZone}.
                       </p>
                     </div>
-                  ) : myClaim?.status === 'approved' && myClaim.otpCode ? (
-                    /* Approved Handover OTP */
+                  ) : myClaim?.status === 'approved' ? (
                     <div className="mt-5 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-4">
                       <div className="flex items-center gap-2 font-mono text-[11px] font-bold uppercase tracking-wider text-emerald-400">
-                        <KeyRound className="h-4 w-4" />
-                        Claim Approved · Handover OTP
-                      </div>
-                      <div className="mt-2 flex items-center justify-between rounded-xl bg-black/40 px-4 py-3">
-                        <span className="font-mono text-2xl font-bold tracking-[0.3em] text-white">
-                          {myClaim.otpCode}
-                        </span>
-                        <button
-                          onClick={() => navigator.clipboard?.writeText(myClaim.otpCode || '')}
-                          className="rounded-lg bg-white/10 p-2 text-white hover:bg-white/20"
-                          title="Copy OTP"
-                        >
-                          <Copy className="h-4 w-4" />
-                        </button>
+                        <CheckCircle2 className="h-4 w-4" />
+                        Claim Approved · Safe Handover
                       </div>
                       <p className="mt-2 text-xs text-[var(--text-secondary)]">
-                        Share this 6-digit code in person at{' '}
-                        <strong>{item.safeHandoverZone}</strong> to confirm handover.
+                        {item.posterName} approved your verification answer. Meet at{' '}
+                        <strong className="text-[var(--text-primary)]">
+                          {item.safeHandoverZone}
+                        </strong>{' '}
+                        to collect your item safely.
                       </p>
                     </div>
                   ) : claimSubmitted || myClaim ? (
@@ -432,13 +420,13 @@ export const ItemDetailOverlay: React.FC<ItemDetailOverlayProps> = ({
                       </div>
                       <p className="mt-1 text-xs text-[var(--text-secondary)]">
                         Your answer has been securely routed to {item.posterName}. Once approved,
-                        your 6-digit handover OTP will appear in <strong>My Hub</strong>.
+                        the pickup confirmation will appear in <strong>My Hub</strong>.
                       </p>
                     </div>
                   ) : isOwner ? (
                     <div className="mt-5 space-y-3">
                       <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)]/50 p-3.5 text-xs text-[var(--text-secondary)]">
-                        This is your post. Open <strong>My Hub</strong> to review incoming claims and approve OTP handovers.
+                        This is your post. Open <strong>My Hub</strong> to review and approve incoming claims.
                       </div>
                       <button
                         onClick={() => onMarkReturned(item.id)}
@@ -531,7 +519,7 @@ export const ItemDetailOverlay: React.FC<ItemDetailOverlayProps> = ({
                           {!user
                             ? 'Verify MANIT ID to Claim'
                             : item.status === 'found'
-                              ? 'Submit Verification & Request OTP'
+                              ? 'Submit Verification Claim'
                               : 'Send Safe Lead'}
                         </span>
                       </button>

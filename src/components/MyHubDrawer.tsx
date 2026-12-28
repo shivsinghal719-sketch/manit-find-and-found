@@ -4,7 +4,6 @@ import {
   X,
   CheckCircle2,
   Trash2,
-  KeyRound,
   Inbox,
   ShieldAlert,
   FileText,
@@ -121,7 +120,7 @@ export const MyHubDrawer: React.FC<MyHubDrawerProps> = ({
               {tab === 'claims' &&
                 (relevantClaims.length === 0 ? (
                   <div className="py-12 text-center text-xs text-[var(--text-muted)]">
-                    No verification claims submitted yet. Open any found item to test the OTP claim flow!
+                    No verification claims submitted yet. Open any found item to submit a claim!
                   </div>
                 ) : (
                   relevantClaims.map((claim) => {
@@ -160,15 +159,10 @@ export const MyHubDrawer: React.FC<MyHubDrawerProps> = ({
                           {claim.answer}
                         </div>
 
-                        {claim.status === 'approved' && claim.otpCode && (
-                          <div className="mt-2.5 flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2">
-                            <span className="flex items-center gap-1.5 font-mono text-[10px] text-emerald-400">
-                              <KeyRound className="h-3.5 w-3.5" />
-                              Handover OTP
-                            </span>
-                            <span className="font-mono text-sm font-bold tracking-[0.2em] text-emerald-300">
-                              {claim.otpCode}
-                            </span>
+                        {claim.status === 'approved' && (
+                          <div className="mt-2.5 flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[11px] font-medium text-emerald-300">
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                            <span>Approved — ready for safe desk handover.</span>
                           </div>
                         )}
 
@@ -178,7 +172,7 @@ export const MyHubDrawer: React.FC<MyHubDrawerProps> = ({
                               onClick={() => onApproveClaim(claim.id)}
                               className="flex-1 rounded-full bg-emerald-600 py-1.5 text-xs font-bold text-white transition hover:bg-emerald-500"
                             >
-                              Approve &amp; Issue OTP
+                              Approve Claim
                             </button>
                             <button
                               onClick={() => onRejectClaim(claim.id)}

@@ -606,7 +606,7 @@ export const PostItemModal: React.FC<PostItemModalProps> = ({
                     className="w-full rounded-xl border border-emerald-500/30 bg-[var(--bg)] px-3.5 py-2 text-sm outline-none transition focus:border-emerald-400"
                   />
                   <p className="mt-1.5 text-[11px] text-[var(--text-secondary)]">
-                    Claimants must answer this before you approve handover &amp; share an OTP.
+                    Claimants must answer this before you approve handover &amp; arrange pickup.
                   </p>
                 </div>
               )}

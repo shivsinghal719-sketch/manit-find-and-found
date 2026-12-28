@@ -19,7 +19,7 @@ import {
   ItemStatus,
   LostFoundItem,
 } from './types';
-import { SEED_ITEMS, generateOtp } from './data/seedData';
+import { SEED_ITEMS } from './data/seedData';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import {
   createClaimInSupabase,
@@ -315,14 +315,13 @@ export default function App() {
   };
 
   const handleApproveClaim = async (claimId: string) => {
-    const otp = generateOtp();
     if (isSupabaseConfigured) {
-      await updateClaimStatusInSupabase(claimId, 'approved', otp).catch(() => {});
+      await updateClaimStatusInSupabase(claimId, 'approved').catch(() => {});
     }
     setClaims((prev) =>
-      prev.map((c) => (c.id === claimId ? { ...c, status: 'approved', otpCode: otp } : c)),
+      prev.map((c) => (c.id === claimId ? { ...c, status: 'approved', otpCode: undefined } : c)),
     );
-    pushToast(`Claim approved! Issued handover OTP ${otp}`, 'safety');
+    pushToast('Claim approved! Ready for safe desk handover.', 'safety');
   };
 
   const handleRejectClaim = async (claimId: string) => {
@@ -625,8 +624,8 @@ export default function App() {
                 {
                   icon: ShieldCheck,
                   step: '01',
-                  title: 'Student-Only Verified Posts',
-                  desc: 'Only @stu.manit.ac.in accounts can publish, stopping anonymous spam. Emails stay masked behind protected labels.',
+                  title: 'Email OTP Verified Students',
+                  desc: 'Only @stu.manit.ac.in accounts verified via 6-digit email OTP can publish, stopping spam. Emails stay masked publicly.',
                   color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/25',
                 },
                 {
@@ -639,8 +638,8 @@ export default function App() {
                 {
                   icon: KeyRound,
                   step: '03',
-                  title: '6-Digit OTP Desk Handover',
-                  desc: 'Approve a claim in My Hub to generate a one-time handover code and meet safely at Student Affairs, LRC, or Main Gate.',
+                  title: 'Safe Desk Handover',
+                  desc: 'Approve genuine claims in My Hub and meet safely at CCTV-covered spots like Student Affairs, LRC, or Main Gate.',
                   color: 'text-amber-400 bg-amber-500/10 border-amber-500/25',
                 },
               ].map((card) => (
