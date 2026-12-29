@@ -25,7 +25,6 @@ import {
   findNearestCampusLocation,
 } from '../types';
 
-// Bind MapLibre worker URL cleanly for both Vite dev and production builds
 if (typeof (maplibregl as { setWorkerUrl?: (url: string) => void }).setWorkerUrl === 'function') {
   (maplibregl as { setWorkerUrl: (url: string) => void }).setWorkerUrl(maplibreWorkerUrl);
 }
@@ -42,6 +41,10 @@ const MANIT_CENTER: [number, number] = [77.4083, 23.2134];
 const STYLE_LIGHT = 'https://tiles.openfreemap.org/styles/positron';
 const STYLE_DARK = 'https://tiles.openfreemap.org/styles/dark';
 
+const ZONES_SOURCE = 'manit-zones';
+const GPS_ITEMS_SOURCE = 'manit-gps-items';
+const USER_SOURCE = 'manit-user-gps';
+
 export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
   items,
   selectedLocation,
@@ -51,8 +54,10 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const markersRef = useRef<maplibregl.Marker[]>([]);
-  const userMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const itemsRef = useRef<LostFoundItem[]>(items);
+  const selectedRef = useRef<CampusLocation | 'All'>(selectedLocation);
+  itemsRef.current = items;
+  selectedRef.current = selectedLocation;
 
   const [expanded, setExpanded] = useState(false);
   const [darkMap, setDarkMap] = useState(false);
@@ -78,13 +83,164 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
     };
   };
 
-  const activeInfo =
-    selectedLocation !== 'All'
-      ? CAMPUS_LOCATIONS.find((l) => l.name === selectedLocation) ?? null
-      : null;
-  const activeItems = activeInfo ? getLocItems(activeInfo.name) : [];
+  const buildZonesGeoJson = (currentItems: LostFoundItem[], sel: CampusLocation | 'All') => ({
+    type: 'FeatureCollection' as const,
+    features: CAMPUS_LOCATIONS.map((loc) => {
+      const active = currentItems.filter((i) => i.location === loc.name && i.status !== 'returned');
+      const lost = active.filter((i) => i.status === 'lost').length;
+      const found = active.filter((i) => i.status === 'found').length;
+      const total = active.length;
+      const color =
+        sel === loc.name
+          ? '#09090b'
+          : lost > 0 && found === 0
+            ? '#ef4444'
+            : found > 0 && lost === 0
+              ? '#10b981'
+              : total > 0
+                ? '#f59e0b'
+                : '#71717a';
+      const label = total > 0 ? `${loc.short} (${total})` : loc.short;
+      return {
+        type: 'Feature' as const,
+        geometry: { type: 'Point' as const, coordinates: [loc.lng, loc.lat] },
+        properties: {
+          name: loc.name,
+          short: loc.short,
+          label,
+          color,
+          selected: sel === loc.name ? 1 : 0,
+          total,
+        },
+      };
+    }),
+  });
 
-  // Initialize crisp, flat 2D top-down map of MANIT Bhopal
+  const buildGpsItemsGeoJson = (currentItems: LostFoundItem[]) => ({
+    type: 'FeatureCollection' as const,
+    features: currentItems
+      .filter((it) => it.status !== 'returned' && it.lat !== undefined && it.lng !== undefined)
+      .map((it) => ({
+        type: 'Feature' as const,
+        geometry: { type: 'Point' as const, coordinates: [it.lng!, it.lat!] },
+        properties: {
+          id: it.id,
+          title: it.title,
+          color: it.status === 'lost' ? '#ef4444' : '#10b981',
+        },
+      })),
+  });
+
+  // Add rock-solid WebGL GeoJSON layers (pixel-locked — zero drift when scrolling/zooming!)
+  const syncLayers = (map: maplibregl.Map, isDark: boolean) => {
+    const zonesData = buildZonesGeoJson(itemsRef.current, selectedRef.current);
+    const gpsData = buildGpsItemsGeoJson(itemsRef.current);
+
+    if (!map.getSource(ZONES_SOURCE)) {
+      map.addSource(ZONES_SOURCE, { type: 'geojson', data: zonesData });
+
+      map.addLayer({
+        id: 'manit-zones-halo',
+        type: 'circle',
+        source: ZONES_SOURCE,
+        paint: {
+          'circle-radius': ['case', ['==', ['get', 'selected'], 1], 18, 12],
+          'circle-color': ['get', 'color'],
+          'circle-opacity': ['case', ['==', ['get', 'selected'], 1], 0.24, 0.16],
+        },
+      });
+
+      map.addLayer({
+        id: 'manit-zones-dot',
+        type: 'circle',
+        source: ZONES_SOURCE,
+        paint: {
+          'circle-radius': ['case', ['==', ['get', 'selected'], 1], 8.5, 6.5],
+          'circle-color': ['get', 'color'],
+          'circle-stroke-width': 2.5,
+          'circle-stroke-color': '#ffffff',
+        },
+      });
+
+      map.addLayer({
+        id: 'manit-zones-label',
+        type: 'symbol',
+        source: ZONES_SOURCE,
+        layout: {
+          'text-field': ['get', 'label'],
+          'text-font': ['Noto Sans Bold'],
+          'text-size': 12,
+          'text-offset': [0, 1.45],
+          'text-anchor': 'top',
+          'text-allow-overlap': true,
+          'text-ignore-placement': true,
+        },
+        paint: {
+          'text-color': isDark ? '#fafafa' : '#0b0b0c',
+          'text-halo-color': isDark ? 'rgba(9,9,11,0.92)' : 'rgba(255,255,255,0.95)',
+          'text-halo-width': 2,
+        },
+      });
+
+      const onZoneClick = (e: maplibregl.MapMouseEvent & { features?: maplibregl.MapGeoJSONFeature[] }) => {
+        const name = e.features?.[0]?.properties?.name as CampusLocation | undefined;
+        if (!name) return;
+        const loc = CAMPUS_LOCATIONS.find((l) => l.name === name);
+        const next = selectedRef.current === name ? 'All' : name;
+        onSelectLocation(next);
+        if (loc && next !== 'All') {
+          map.flyTo({ center: [loc.lng, loc.lat], zoom: 16.6, duration: 550 });
+        }
+      };
+
+      map.on('click', 'manit-zones-dot', onZoneClick);
+      map.on('click', 'manit-zones-label', onZoneClick);
+      map.on('mouseenter', 'manit-zones-dot', () => {
+        map.getCanvas().style.cursor = 'pointer';
+      });
+      map.on('mouseleave', 'manit-zones-dot', () => {
+        map.getCanvas().style.cursor = '';
+      });
+      map.on('mouseenter', 'manit-zones-label', () => {
+        map.getCanvas().style.cursor = 'pointer';
+      });
+      map.on('mouseleave', 'manit-zones-label', () => {
+        map.getCanvas().style.cursor = '';
+      });
+    } else {
+      (map.getSource(ZONES_SOURCE) as maplibregl.GeoJSONSource).setData(zonesData);
+    }
+
+    if (!map.getSource(GPS_ITEMS_SOURCE)) {
+      map.addSource(GPS_ITEMS_SOURCE, { type: 'geojson', data: gpsData });
+      map.addLayer({
+        id: 'manit-gps-items-dot',
+        type: 'circle',
+        source: GPS_ITEMS_SOURCE,
+        paint: {
+          'circle-radius': 6,
+          'circle-color': ['get', 'color'],
+          'circle-stroke-width': 2.5,
+          'circle-stroke-color': '#38bdf8',
+        },
+      });
+      map.on('click', 'manit-gps-items-dot', (e) => {
+        const id = e.features?.[0]?.properties?.id as string | undefined;
+        const found = itemsRef.current.find((i) => i.id === id);
+        if (found) onSelectItem?.(found);
+      });
+      map.on('mouseenter', 'manit-gps-items-dot', () => {
+        map.getCanvas().style.cursor = 'pointer';
+      });
+      map.on('mouseleave', 'manit-gps-items-dot', () => {
+        map.getCanvas().style.cursor = '';
+      });
+    } else {
+      (map.getSource(GPS_ITEMS_SOURCE) as maplibregl.GeoJSONSource).setData(gpsData);
+    }
+  };
+
+  // Initialize crisp flat 2D map (pixel-locked WebGL labels)
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
@@ -93,7 +249,7 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
       style: darkMap ? STYLE_DARK : STYLE_LIGHT,
       center: MANIT_CENTER,
       zoom: 15.6,
-      minZoom: 13,
+      minZoom: 13.5,
       maxZoom: 19,
       pitch: 0,
       bearing: 0,
@@ -106,26 +262,31 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
       new maplibregl.NavigationControl({ showCompass: false, showZoom: true }),
       'top-right',
     );
-    map.addControl(
-      new maplibregl.AttributionControl({ compact: true }),
-      'bottom-right',
-    );
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
 
     map.on('load', () => {
+      syncLayers(map, darkMap);
       setMapReady(true);
+    });
+
+    map.on('style.load', () => {
+      syncLayers(map, darkMap);
     });
 
     mapRef.current = map;
 
     return () => {
-      markersRef.current.forEach((m) => m.remove());
-      markersRef.current = [];
-      userMarkerRef.current?.remove();
-      userMarkerRef.current = null;
       mapRef.current?.remove();
       mapRef.current = null;
     };
   }, []);
+
+  // Re-sync GeoJSON source when items or selectedLocation change
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    syncLayers(map, darkMap);
+  }, [items, selectedLocation, mapReady]);
 
   // Switch light / dark flat map style
   useEffect(() => {
@@ -138,13 +299,11 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const t = window.setTimeout(() => {
-      map.resize();
-    }, 120);
+    const t = window.setTimeout(() => map.resize(), 120);
     return () => window.clearTimeout(t);
   }, [expanded]);
 
-  // Lock body scroll & Escape to collapse when fullscreen
+  // Lock body scroll & Escape to collapse when expanded
   useEffect(() => {
     if (!expanded) return;
     document.body.style.overflow = 'hidden';
@@ -158,109 +317,24 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
     };
   }, [expanded]);
 
-  // Render crisp, readable 2D building zone markers + exact GPS pins
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-
-    markersRef.current.forEach((m) => m.remove());
-    markersRef.current = [];
-
-    CAMPUS_LOCATIONS.forEach((loc) => {
-      const counts = countByLoc(loc.name);
-      const isSelected = selectedLocation === loc.name;
-      const dotColor =
-        counts.lost > 0 && counts.found === 0
-          ? '#ef4444'
-          : counts.found > 0 && counts.lost === 0
-            ? '#10b981'
-            : counts.total > 0
-              ? '#f59e0b'
-              : '#71717a';
-
-      const el = document.createElement('button');
-      el.type = 'button';
-      el.setAttribute(
-        'aria-label',
-        `${loc.name}: ${counts.lost} lost, ${counts.found} found`,
-      );
-      el.style.cssText = `
-        display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;
-        background:${isSelected ? '#7c3aed' : darkMap ? '#18181b' : '#ffffff'};
-        color:${isSelected ? '#ffffff' : darkMap ? '#f4f4f5' : '#09090b'};
-        border:2px solid ${isSelected ? '#ffffff' : counts.total > 0 ? dotColor : darkMap ? '#3f3f46' : '#d4d4d8'};
-        font-family:'Inter',system-ui,sans-serif;font-size:11px;font-weight:700;
-        box-shadow:0 6px 18px rgba(0,0,0,${darkMap ? '0.5' : '0.18'});
-        cursor:pointer;white-space:nowrap;transition:transform 140ms ease;
-      `;
-      el.innerHTML = `
-        <span style="width:8px;height:8px;border-radius:50%;background:${dotColor};flex-shrink:0;"></span>
-        <span>${loc.short}</span>
-        ${
-          counts.total > 0
-            ? `<span style="padding:1px 6px;border-radius:999px;background:${isSelected ? 'rgba(255,255,255,0.22)' : dotColor + '22'};color:${isSelected ? '#fff' : dotColor};font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:800;">${counts.total}</span>`
-            : ''
-        }
-      `;
-      el.addEventListener('mouseenter', () => {
-        el.style.transform = 'scale(1.06)';
-      });
-      el.addEventListener('mouseleave', () => {
-        el.style.transform = 'scale(1)';
-      });
-      el.addEventListener('click', (e) => {
-        e.stopPropagation();
-        onSelectLocation(isSelected ? 'All' : loc.name);
-        map.flyTo({ center: [loc.lng, loc.lat], zoom: 16.8, duration: 650 });
-      });
-
-      const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
-        .setLngLat([loc.lng, loc.lat])
-        .addTo(map);
-      markersRef.current.push(marker);
-    });
-
-    // Exact GPS-pinned item dots
-    items
-      .filter((it) => it.status !== 'returned' && it.lat !== undefined && it.lng !== undefined)
-      .forEach((it) => {
-        const el = document.createElement('button');
-        el.type = 'button';
-        el.title = `GPS Pin: ${it.title}`;
-        el.style.cssText = `
-          width:18px;height:18px;border-radius:50%;border:2px solid #fff;
-          background:${it.status === 'lost' ? '#ef4444' : '#10b981'};
-          box-shadow:0 0 0 4px rgba(14,165,233,0.4),0 4px 12px rgba(0,0,0,0.35);
-          cursor:pointer;
-        `;
-        el.addEventListener('click', (e) => {
-          e.stopPropagation();
-          onSelectItem?.(it);
-        });
-        const marker = new maplibregl.Marker({ element: el })
-          .setLngLat([it.lng!, it.lat!])
-          .addTo(map);
-        markersRef.current.push(marker);
-      });
-  }, [items, selectedLocation, mapReady, darkMap]);
+  const activeInfo =
+    selectedLocation !== 'All'
+      ? CAMPUS_LOCATIONS.find((l) => l.name === selectedLocation) ?? null
+      : null;
+  const activeItems = activeInfo ? getLocItems(activeInfo.name) : [];
 
   const handleSelectZone = (locName: CampusLocation) => {
     const loc = CAMPUS_LOCATIONS.find((l) => l.name === locName);
     if (!loc) return;
-    onSelectLocation(selectedLocation === locName ? 'All' : locName);
-    mapRef.current?.flyTo({
-      center: [loc.lng, loc.lat],
-      zoom: 16.8,
-      duration: 650,
-    });
+    const next = selectedLocation === locName ? 'All' : locName;
+    onSelectLocation(next);
+    if (next !== 'All') {
+      mapRef.current?.flyTo({ center: [loc.lng, loc.lat], zoom: 16.6, duration: 550 });
+    }
   };
 
   const handleResetView = () => {
-    mapRef.current?.flyTo({
-      center: MANIT_CENTER,
-      zoom: 15.6,
-      duration: 600,
-    });
+    mapRef.current?.flyTo({ center: MANIT_CENTER, zoom: 15.6, duration: 500 });
   };
 
   const handleLocateMe = () => {
@@ -281,24 +355,46 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
 
         const map = mapRef.current;
         if (map) {
-          userMarkerRef.current?.remove();
-          const el = document.createElement('div');
-          el.style.cssText = 'display:flex;flex-direction:column;align-items:center;';
-          el.innerHTML = `
-            <span style="padding:2px 7px;border-radius:999px;background:#0ea5e9;color:#fff;font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:700;margin-bottom:3px;box-shadow:0 3px 10px rgba(14,165,233,0.5);">YOU</span>
-            <span style="width:14px;height:14px;border-radius:50%;background:#0ea5e9;border:2.5px solid #fff;box-shadow:0 0 0 6px rgba(14,165,233,0.28);"></span>
-          `;
-          userMarkerRef.current = new maplibregl.Marker({ element: el, anchor: 'bottom' })
-            .setLngLat([lng, lat])
-            .addTo(map);
-          map.flyTo({ center: [lng, lat], zoom: 17, duration: 700 });
+          const userData = {
+            type: 'FeatureCollection' as const,
+            features: [
+              {
+                type: 'Feature' as const,
+                geometry: { type: 'Point' as const, coordinates: [lng, lat] },
+                properties: { label: 'YOU' },
+              },
+            ],
+          };
+          if (!map.getSource(USER_SOURCE)) {
+            map.addSource(USER_SOURCE, { type: 'geojson', data: userData });
+            map.addLayer({
+              id: 'manit-user-halo',
+              type: 'circle',
+              source: USER_SOURCE,
+              paint: { 'circle-radius': 16, 'circle-color': '#0ea5e9', 'circle-opacity': 0.25 },
+            });
+            map.addLayer({
+              id: 'manit-user-dot',
+              type: 'circle',
+              source: USER_SOURCE,
+              paint: {
+                'circle-radius': 7,
+                'circle-color': '#0ea5e9',
+                'circle-stroke-width': 2.5,
+                'circle-stroke-color': '#ffffff',
+              },
+            });
+          } else {
+            (map.getSource(USER_SOURCE) as maplibregl.GeoJSONSource).setData(userData);
+          }
+          map.flyTo({ center: [lng, lat], zoom: 16.9, duration: 650 });
         }
       },
       (err) => {
         setGpsLoading(false);
         setGpsError(
           err.code === err.PERMISSION_DENIED
-            ? 'Location permission denied. Allow GPS access in your browser settings.'
+            ? 'Location permission denied. Allow GPS access in browser settings.'
             : 'Could not determine your GPS location right now.',
         );
       },
@@ -336,7 +432,7 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
       }
     >
       <div
-        className={`flex flex-col rounded-3xl border border-[var(--border)] bg-[var(--bg-surface)]/95 p-3 backdrop-blur-xl sm:p-5 ${
+        className={`flex flex-col rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-3 sm:p-5 ${
           expanded ? 'h-full w-full' : ''
         }`}
       >
@@ -344,13 +440,13 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <MapIcon className="h-4 w-4 shrink-0 text-violet-400" />
+              <MapIcon className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
               <h2 className="font-display text-base font-black uppercase tracking-tight sm:text-lg">
                 MANIT Campus Map
               </h2>
             </div>
             <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-              Tap a building on the map or directory list to filter items &amp; get directions.
+              Click any dot or building row to filter reports and open walking directions.
             </p>
           </div>
 
@@ -359,7 +455,7 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
               type="button"
               onClick={handleLocateMe}
               disabled={gpsLoading}
-              className="flex items-center gap-1.5 rounded-full border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 font-mono text-[10px] font-bold text-sky-500 transition hover:bg-sky-500/25 disabled:opacity-60"
+              className="glass-pill flex items-center gap-1.5 rounded-full px-3 py-1.5 font-mono text-[10px] font-bold text-sky-500 transition hover:border-sky-500/40 disabled:opacity-60"
             >
               <Crosshair className={`h-3.5 w-3.5 ${gpsLoading ? 'animate-spin' : ''}`} />
               <span>{gpsLoading ? 'Locating…' : 'Locate Me'}</span>
@@ -369,11 +465,10 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
               type="button"
               onClick={() => setDarkMap((d) => !d)}
               className="glass-pill flex items-center gap-1 rounded-full px-2.5 py-1.5 font-mono text-[10px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              title="Toggle light or dark map style"
               aria-label="Toggle map theme"
             >
               {darkMap ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-              <span className="hidden sm:inline">{darkMap ? 'Light Map' : 'Dark Map'}</span>
+              <span className="hidden sm:inline">{darkMap ? 'Light' : 'Dark'}</span>
             </button>
 
             <button
@@ -398,7 +493,7 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
               type="button"
               onClick={handleResetView}
               className="glass-pill rounded-full p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              aria-label="Center on MANIT"
+              aria-label="Re-center on MANIT"
               title="Re-center map"
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -415,10 +510,9 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
           </div>
         </div>
 
-        {/* GPS Banner */}
         {(userGps || gpsError) && (
           <div
-            className={`mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2 text-xs ${
+            className={`mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs ${
               gpsError
                 ? 'border-red-500/30 bg-red-500/10 text-red-400'
                 : 'border-sky-500/30 bg-sky-500/10 text-sky-400'
@@ -430,9 +524,8 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
               <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
                 <Navigation className="h-3.5 w-3.5 shrink-0" />
                 <span>
-                  Your GPS: {userGps?.lat.toFixed(5)}°, {userGps?.lng.toFixed(5)}° (±
-                  {Math.round(userGps?.accuracy || 0)}m) · Nearest:{' '}
-                  <strong>{userGps?.nearest}</strong>
+                  GPS: {userGps?.lat.toFixed(5)}°, {userGps?.lng.toFixed(5)}° (±
+                  {Math.round(userGps?.accuracy || 0)}m) · Nearest: <strong>{userGps?.nearest}</strong>
                 </span>
               </div>
             )}
@@ -449,15 +542,14 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
           </div>
         )}
 
-        {/* Map + Clean Directory Sidebar */}
         <div
           className={`grid gap-4 lg:grid-cols-12 ${
             expanded ? 'min-h-0 flex-1 grid-rows-[1fr_auto] lg:grid-rows-1' : ''
           }`}
         >
-          {/* Crisp 2D Map Stage */}
+          {/* Crisp 2D Map Stage (pixel-locked WebGL labels) */}
           <div
-            className={`relative overflow-hidden rounded-2xl border border-[var(--border)] bg-zinc-200 dark:bg-zinc-900 lg:col-span-8 ${
+            className={`relative overflow-hidden rounded-xl border border-[var(--border)] bg-zinc-200 dark:bg-zinc-900 lg:col-span-8 ${
               expanded ? 'h-full min-h-[340px] w-full' : 'h-[360px] sm:h-[420px]'
             }`}
           >
@@ -465,14 +557,13 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
 
             {!mapReady && (
               <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-[var(--bg-surface)]/85 text-center">
-                <MapIcon className="h-7 w-7 animate-pulse text-violet-400" />
+                <MapIcon className="h-6 w-6 animate-pulse text-[var(--text-muted)]" />
                 <p className="mt-2 font-mono text-xs text-[var(--text-secondary)]">
-                  Loading MANIT Bhopal map…
+                  Loading MANIT map…
                 </p>
               </div>
             )}
 
-            {/* Simple Legend */}
             <div className="pointer-events-none absolute bottom-2.5 left-2.5 flex items-center gap-3 rounded-full border border-black/10 bg-white/90 px-3 py-1 font-mono text-[10px] font-medium text-zinc-800 shadow backdrop-blur-md dark:border-white/15 dark:bg-black/80 dark:text-zinc-200">
               <span className="flex items-center gap-1">
                 <span className="h-2 w-2 rounded-full bg-red-500" /> Lost
@@ -486,9 +577,9 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
             </div>
           </div>
 
-          {/* Right Navigation Directory / Selected Zone Panel */}
+          {/* Right Directory / Selected Zone Panel */}
           <div
-            className={`flex flex-col overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)]/60 p-4 lg:col-span-4 ${
+            className={`flex flex-col overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)]/45 p-4 lg:col-span-4 ${
               expanded ? 'max-h-56 lg:max-h-none' : 'max-h-[420px]'
             }`}
           >
@@ -496,14 +587,14 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
               {activeInfo ? (
                 <motion.div
                   key={activeInfo.name}
-                  initial={{ opacity: 0, y: 6 }}
+                  initial={{ opacity: 0, y: 4 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.16 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.14 }}
                   className="flex flex-1 flex-col"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-violet-400">
+                    <span className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
                       <MapPin className="h-3.5 w-3.5" />
                       Selected Zone
                     </span>
@@ -522,13 +613,13 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
                   <h3 className="mt-1 font-display text-lg font-black">{activeInfo.name}</h3>
 
                   <div className="mt-3 grid grid-cols-2 gap-2">
-                    <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-2.5">
+                    <div className="rounded-lg border border-red-500/20 bg-red-500/10 p-2.5">
                       <div className="font-mono text-[10px] text-red-400">LOST</div>
                       <div className="font-display text-2xl font-black text-red-400">
                         {countByLoc(activeInfo.name).lost}
                       </div>
                     </div>
-                    <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-2.5">
+                    <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-2.5">
                       <div className="font-mono text-[10px] text-emerald-400">FOUND</div>
                       <div className="font-display text-2xl font-black text-emerald-400">
                         {countByLoc(activeInfo.name).found}
@@ -536,10 +627,9 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
                     </div>
                   </div>
 
-                  {/* Active Items in Zone */}
                   <div className="mt-3 flex-1 space-y-1.5">
                     {activeItems.length === 0 ? (
-                      <p className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2.5 text-xs text-[var(--text-muted)]">
+                      <p className="rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2.5 text-xs text-[var(--text-muted)]">
                         No active lost or found reports here right now.
                       </p>
                     ) : (
@@ -551,7 +641,7 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
                             if (expanded) setExpanded(false);
                             onSelectItem?.(it);
                           }}
-                          className="flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-left text-xs transition hover:border-violet-400/60"
+                          className="flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-left text-xs transition hover:border-[var(--border-strong)]"
                         >
                           <span className="truncate font-medium">{it.title}</span>
                           <span
@@ -568,9 +658,8 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
                     )}
                   </div>
 
-                  {/* Safe Desk & Google Maps Directions */}
-                  <div className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-2.5">
-                    <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-emerald-400">
+                  <div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-2.5">
+                    <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-emerald-500">
                       <ShieldCheck className="h-3.5 w-3.5" />
                       Safe Handover Desk
                     </div>
@@ -579,17 +668,17 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
                       href={`https://www.google.com/maps/dir/?api=1&destination=${activeInfo.lat},${activeInfo.lng}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="mt-2 inline-flex items-center gap-1 font-mono text-[10px] font-bold text-sky-500 hover:underline"
+                      className="mt-1.5 inline-flex items-center gap-1 font-mono text-[10px] font-bold text-sky-500 hover:underline"
                     >
                       <ExternalLink className="h-3 w-3" />
-                      <span>Walking Directions in Google Maps</span>
+                      <span>Walking Directions</span>
                     </a>
                   </div>
 
                   <button
                     type="button"
                     onClick={handleJumpToFeed}
-                    className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-full bg-violet-600 py-2 text-xs font-bold text-white transition hover:bg-violet-500"
+                    className="btn-bevel mt-3 flex w-full items-center justify-center gap-1.5 rounded-full py-2 text-xs font-bold"
                   >
                     <span>Show {activeItems.length} in Feed</span>
                     <ArrowDown className="h-3.5 w-3.5" />
@@ -620,10 +709,10 @@ export const CampusRadarMap: React.FC<CampusRadarMapProps> = ({
                           key={loc.name}
                           type="button"
                           onClick={() => handleSelectZone(loc.name)}
-                          className="flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-left transition hover:border-violet-400/60"
+                          className="flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-left transition hover:border-[var(--border-strong)]"
                         >
                           <div className="min-w-0">
-                            <div className="truncate text-xs font-bold">{loc.name}</div>
+                            <div className="truncate text-xs font-semibold">{loc.name}</div>
                             <div className="truncate text-[10px] text-[var(--text-muted)]">
                               {loc.safeDesk}
                             </div>

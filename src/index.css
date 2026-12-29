@@ -4,37 +4,35 @@
 
 @layer base {
   :root {
-    --bg: #f6f5f0;
+    --bg: #f5f5f3;
     --bg-surface: #ffffff;
-    --bg-elevated: #ecebe4;
-    --bg-glass: rgba(255, 255, 255, 0.72);
-    --text-primary: #0a0a0c;
-    --text-secondary: rgba(10, 10, 12, 0.65);
-    --text-muted: rgba(10, 10, 12, 0.45);
-    --border: rgba(10, 10, 12, 0.1);
-    --border-strong: rgba(10, 10, 12, 0.22);
-    --grid-color: rgba(10, 10, 12, 0.045);
-    --glow-a: rgba(124, 58, 237, 0.14);
-    --glow-b: rgba(249, 115, 22, 0.1);
-    --bevel-bg: linear-gradient(to top, #18181b 10%, #27272a 90%);
+    --bg-elevated: #ecece8;
+    --bg-glass: rgba(255, 255, 255, 0.78);
+    --text-primary: #0b0b0c;
+    --text-secondary: rgba(11, 11, 12, 0.62);
+    --text-muted: rgba(11, 11, 12, 0.44);
+    --border: rgba(11, 11, 12, 0.09);
+    --border-strong: rgba(11, 11, 12, 0.18);
+    --grid-color: rgba(11, 11, 12, 0.038);
+    --spotlight-tint: rgba(11, 11, 12, 0.06);
+    --bevel-bg: linear-gradient(to top, #111113 10%, #27272a 90%);
     --bevel-text: #fafafa;
-    --bevel-border: rgba(255, 255, 255, 0.2);
+    --bevel-border: rgba(255, 255, 255, 0.16);
   }
 
   .dark {
-    --bg: #0a0a0a;
-    --bg-surface: #141416;
-    --bg-elevated: #1f1f23;
-    --bg-glass: rgba(255, 255, 255, 0.045);
+    --bg: #09090b;
+    --bg-surface: #111113;
+    --bg-elevated: #18181b;
+    --bg-glass: rgba(255, 255, 255, 0.038);
     --text-primary: #f4f4f5;
-    --text-secondary: rgba(236, 236, 236, 0.68);
-    --text-muted: rgba(236, 236, 236, 0.42);
-    --border: rgba(255, 255, 255, 0.085);
-    --border-strong: rgba(255, 255, 255, 0.18);
-    --grid-color: rgba(255, 255, 255, 0.035);
-    --glow-a: rgba(167, 139, 250, 0.16);
-    --glow-b: rgba(249, 115, 22, 0.11);
-    --bevel-bg: linear-gradient(to top, #cfdef6 18%, #fafafa 82%);
+    --text-secondary: rgba(244, 244, 245, 0.62);
+    --text-muted: rgba(244, 244, 245, 0.42);
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --grid-color: rgba(255, 255, 255, 0.028);
+    --spotlight-tint: rgba(255, 255, 255, 0.075);
+    --bevel-bg: linear-gradient(to top, #e4e4e7 12%, #ffffff 88%);
     --bevel-text: #09090b;
     --bevel-border: #ffffff;
   }
@@ -51,69 +49,68 @@
     color: var(--text-primary);
     min-height: 100vh;
     overflow-x: hidden;
-    transition: background-color 0.3s ease, color 0.3s ease;
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 0.25s ease, color 0.25s ease;
   }
 }
 
-/* Tactile top-lit pill CTA inspired by motionsites.ai */
+/* Tactile top-lit pill CTA (motionsites.ai style — crisp neutral, zero neon fog) */
 .btn-bevel {
   background: var(--bevel-bg);
   color: var(--bevel-text);
-  border-top: 2px solid var(--bevel-border);
+  border-top: 1px solid var(--bevel-border);
   box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.25) inset,
-    0 10px 30px -10px rgba(0, 0, 0, 0.55);
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+    0 1px 0 rgba(255, 255, 255, 0.3) inset,
+    0 6px 20px -8px rgba(0, 0, 0, 0.55);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease, box-shadow 0.18s ease;
 }
 
 .btn-bevel:hover {
   transform: translateY(-1px);
   box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.35) inset,
-    0 14px 36px -8px rgba(167, 139, 250, 0.32);
+    0 1px 0 rgba(255, 255, 255, 0.4) inset,
+    0 10px 26px -8px rgba(0, 0, 0, 0.65);
 }
 
 .btn-bevel:active {
-  transform: translateY(0px) scale(0.98);
+  transform: translateY(0) scale(0.985);
 }
 
-/* Animated shifting gradient headline accent */
-.text-hero-glow {
-  background-image: linear-gradient(
+/* React Bits style subtle ShinyText sweep */
+@keyframes shiny-sweep {
+  0% {
+    background-position: 120% 50%;
+  }
+  100% {
+    background-position: -80% 50%;
+  }
+}
+
+.shiny-text {
+  background: linear-gradient(
     110deg,
-    #d0b2ff 0%,
-    #ffeed8 35%,
-    #fb923c 62%,
-    #a78bfa 100%
+    var(--text-secondary) 35%,
+    var(--text-primary) 50%,
+    var(--text-secondary) 65%
   );
-  background-size: 240% 240%;
+  background-size: 250% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: gradient-x 7s ease infinite;
+  animation: shiny-sweep 4.8s linear infinite;
 }
 
-html:not(.dark) .text-hero-glow {
-  background-image: linear-gradient(
-    110deg,
-    #6d28d9 0%,
-    #db2777 40%,
-    #ea580c 72%,
-    #4f46e5 100%
-  );
-}
-
-/* Subtle dot/line grid backdrop */
+/* Subtle architectural grid backdrop */
 .campus-grid-bg {
   background-image:
     linear-gradient(to right, var(--grid-color) 1px, transparent 1px),
     linear-gradient(to bottom, var(--grid-color) 1px, transparent 1px);
-  background-size: 48px 48px;
+  background-size: 56px 56px;
 }
 
 /* Ultra-light film grain texture */
 .film-grain {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.08) 0.5px, transparent 0.5px);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.06) 0.5px, transparent 0.5px);
   background-size: 3px 3px;
   mix-blend-mode: overlay;
   pointer-events: none;
@@ -133,24 +130,24 @@ html:not(.dark) .text-hero-glow {
   background: linear-gradient(
     90deg,
     transparent,
-    rgba(255, 255, 255, 0.09),
+    rgba(255, 255, 255, 0.08),
     transparent
   );
-  animation: shimmer 1.8s infinite;
+  animation: shimmer 1.6s infinite;
 }
 
-/* Glass surface */
+/* Clean hairline glass pill */
 .glass-pill {
   background: var(--bg-glass);
   border: 1px solid var(--border);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
-/* Custom sleek scrollbar */
+/* Custom minimal scrollbar */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -158,15 +155,14 @@ html:not(.dark) .text-hero-glow {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(161, 161, 170, 0.3);
+  background: rgba(161, 161, 170, 0.25);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(161, 161, 170, 0.5);
+  background: rgba(161, 161, 170, 0.45);
 }
 
-/* Hide horizontal scrollbar for chip bars */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
