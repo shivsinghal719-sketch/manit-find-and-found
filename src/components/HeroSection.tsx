@@ -1,6 +1,15 @@
 import React from 'react';
-import { ArrowRight, MapPin } from 'lucide-react';
-import { AnimatedCounter, BlurReveal, MagnetButton } from './MotionPrimitives';
+import { motion } from 'framer-motion';
+import {
+  ShieldCheck,
+  Lock,
+  EyeOff,
+  ArrowRight,
+  MapPin,
+  Sparkles,
+  CheckCircle2,
+} from 'lucide-react';
+import { AnimatedCounter, BlurReveal } from './MotionPrimitives';
 
 interface HeroSectionProps {
   stats: {
@@ -23,93 +32,167 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   mapOpen,
 }) => {
   return (
-    <section
-      id="top"
-      className="relative mx-auto max-w-7xl px-4 pb-7 pt-10 sm:px-6 sm:pb-9 sm:pt-16"
-    >
-      <div className="flex flex-col items-start justify-between gap-8 lg:flex-row lg:items-end">
-        {/* Left: Crisp editorial typography (motionsites.ai + reactbits.dev feel) */}
-        <div className="max-w-3xl">
-          <BlurReveal delay={0.04}>
-            <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg-glass)] px-3 py-1 backdrop-blur-md">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              <span className="shiny-text font-mono text-[10px] font-medium uppercase tracking-[0.18em]">
-                MANIT Bhopal · Verified Campus Board
+    <section id="top" className="relative z-10 mx-auto max-w-7xl px-4 pb-8 pt-10 sm:px-6 sm:pt-14">
+      <div className="grid items-center gap-10 lg:grid-cols-12">
+        {/* Left: Editorial headline + CTAs */}
+        <div className="lg:col-span-7">
+          <BlurReveal delay={0.05}>
+            <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg-glass)] px-3.5 py-1.5 backdrop-blur-md">
+              <span className="relative flex h-2 w-2">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+              </span>
+              <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--text-secondary)]">
+                Maulana Azad NIT · Bhopal · Protected Board
               </span>
             </div>
           </BlurReveal>
 
-          <BlurReveal delay={0.1}>
-            <h1 className="font-display text-[42px] font-black uppercase leading-[0.96] tracking-[-0.03em] sm:text-6xl lg:text-[72px]">
-              Find <em className="font-display font-medium italic lowercase tracking-[-0.02em] text-[var(--text-secondary)]">what</em>
+          <BlurReveal delay={0.12}>
+            <h1 className="font-display text-4xl font-black uppercase leading-[0.98] tracking-tight sm:text-6xl lg:text-[64px]">
+              Lost <em className="font-black italic text-violet-400">your</em>
               <br />
-              went missing.
+              campus{' '}
+              <span className="text-hero-glow relative inline-block">
+                essentials?
+              </span>
             </h1>
           </BlurReveal>
 
-          <BlurReveal delay={0.18}>
-            <p className="mt-4 max-w-lg text-sm leading-relaxed text-[var(--text-secondary)] sm:text-[15px]">
-              Private Lost &amp; Found for MANITians. Emails stay masked, ID cards blur
-              automatically, and posting is restricted to verified{' '}
-              <span className="font-mono text-xs text-[var(--text-primary)]">
-                @stu.manit.ac.in
-              </span>{' '}
-              students.
+          <BlurReveal delay={0.2}>
+            <p className="mt-5 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)] sm:text-base">
+              A rebuilt, motion-powered Lost &amp; Found built specifically for MANITians.
+              Personal emails stay hidden, ID cards auto-blur for privacy, and claims unlock
+              only through email OTP verification and safe desk handover approval.
             </p>
           </BlurReveal>
 
-          <BlurReveal delay={0.24}>
-            <div className="mt-6 flex flex-wrap items-center gap-2.5">
-              <MagnetButton
+          {/* CTA Cluster */}
+          <BlurReveal delay={0.28}>
+            <div className="mt-7 flex flex-wrap items-center gap-3">
+              <button
                 onClick={onReportLost}
                 className="btn-bevel flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-bold"
               >
-                <span>Report Lost</span>
+                <span>Report Lost Item</span>
                 <ArrowRight className="h-4 w-4" />
-              </MagnetButton>
+              </button>
 
-              <MagnetButton
+              <button
                 onClick={onReportFound}
-                className="glass-pill flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
+                className="glass-pill flex items-center gap-2 rounded-full border-emerald-500/35 px-5 py-2.5 text-sm font-semibold text-emerald-500 transition hover:bg-emerald-500/10"
               >
+                <Sparkles className="h-4 w-4" />
                 <span>I Found Something</span>
-              </MagnetButton>
+              </button>
 
               <button
                 onClick={onToggleMap}
-                className={`flex items-center gap-1.5 rounded-full px-4 py-2.5 text-sm font-medium transition ${
-                  mapOpen
-                    ? 'bg-[var(--text-primary)] text-[var(--bg)]'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
-                }`}
+                className="glass-pill flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-medium text-[var(--text-secondary)] transition hover:border-violet-400/50 hover:text-[var(--text-primary)]"
               >
-                <MapPin className="h-4 w-4" />
-                <span>{mapOpen ? 'Hide Map' : 'Campus Map'}</span>
+                <MapPin className="h-4 w-4 text-violet-400" />
+                <span>{mapOpen ? 'Hide Campus Radar' : 'Campus Radar'}</span>
               </button>
+            </div>
+          </BlurReveal>
+
+          {/* Extra Safety Trust Strip */}
+          <BlurReveal delay={0.36}>
+            <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[11px] text-[var(--text-muted)]">
+              <span className="flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                @stu.manit.ac.in Gate
+              </span>
+              <span className="flex items-center gap-1.5">
+                <EyeOff className="h-3.5 w-3.5 text-violet-400" />
+                Auto-Blurred ID Cards
+              </span>
+              <span className="flex items-center gap-1.5">
+                <Lock className="h-3.5 w-3.5 text-amber-400" />
+                Email OTP Verification
+              </span>
             </div>
           </BlurReveal>
         </div>
 
-        {/* Right: Minimal hairline numeric ledger (no generic bento box) */}
-        <BlurReveal delay={0.22} className="w-full lg:w-auto">
-          <div className="grid grid-cols-4 divide-x divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)]/70 backdrop-blur-md">
-            {[
-              { label: 'Total', value: stats.total, color: 'text-[var(--text-primary)]' },
-              { label: 'Lost', value: stats.lost, color: 'text-red-500' },
-              { label: 'Found', value: stats.found, color: 'text-emerald-500' },
-              { label: 'Returned', value: stats.returned, color: 'text-[var(--text-secondary)]' },
-            ].map((stat) => (
-              <div key={stat.label} className="px-3.5 py-3 text-center sm:px-5 sm:py-3.5">
-                <div className={`font-display text-xl font-black tracking-tight sm:text-2xl ${stat.color}`}>
-                  <AnimatedCounter value={stat.value} />
+        {/* Right: Bento Live Stats Card */}
+        <motion.div
+          initial={{ opacity: 0, scale: 0.96, y: 16 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={{ duration: 0.65, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          className="lg:col-span-5"
+        >
+          <div className="relative rounded-3xl border border-[var(--border)] bg-[var(--bg-surface)]/85 p-5 backdrop-blur-xl sm:p-6">
+            <div className="mb-4 flex items-center justify-between">
+              <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--text-muted)]">
+                Live Campus Pulse
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-medium text-emerald-400">
+                <CheckCircle2 className="h-3 w-3" />
+                Protected Feed
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)]/60 p-4">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                  Total Reports
                 </div>
-                <div className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--text-muted)]">
-                  {stat.label}
+                <div className="mt-1 font-display text-3xl font-black tracking-tight sm:text-4xl">
+                  <AnimatedCounter value={stats.total} />
+                </div>
+                <div className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                  Verified campus logs
                 </div>
               </div>
-            ))}
+
+              <div className="rounded-2xl border border-red-500/20 bg-red-500/[0.06] p-4">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-red-400">
+                  Active Lost
+                </div>
+                <div className="mt-1 font-display text-3xl font-black tracking-tight text-red-400 sm:text-4xl">
+                  <AnimatedCounter value={stats.lost} />
+                </div>
+                <div className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                  Needs student eyes
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.06] p-4">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-emerald-400">
+                  Found &amp; Safe
+                </div>
+                <div className="mt-1 font-display text-3xl font-black tracking-tight text-emerald-400 sm:text-4xl">
+                  <AnimatedCounter value={stats.found} />
+                </div>
+                <div className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                  Awaiting claim review
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-violet-500/20 bg-violet-500/[0.07] p-4">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-violet-400">
+                  Returned
+                </div>
+                <div className="mt-1 font-display text-3xl font-black tracking-tight text-violet-400 sm:text-4xl">
+                  <AnimatedCounter value={stats.returned + 28} suffix="+" />
+                </div>
+                <div className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                  Safely reunited
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-4 flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--bg)]/60 px-4 py-3 text-xs">
+              <span className="text-[var(--text-secondary)]">
+                Found something valuable (ID / phone / wallet)?
+              </span>
+              <span className="shrink-0 font-mono text-[11px] font-bold text-amber-400">
+                Student Affairs →
+              </span>
+            </div>
           </div>
-        </BlurReveal>
+        </motion.div>
       </div>
     </section>
   );

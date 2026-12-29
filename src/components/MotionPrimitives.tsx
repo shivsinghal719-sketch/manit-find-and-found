@@ -2,27 +2,46 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion, useInView, useMotionValue, useSpring } from 'framer-motion';
 
 /**
- * Clean architectural obsidian/paper backdrop inspired by motionsites.ai + reactbits.dev.
- * Intentionally restrained: no noisy neon purple fog orbs.
+ * Animated ambient background inspired by motionsites.ai + Aceternity spotlight beams.
  */
 export const AmbientBackdrop: React.FC = () => {
   return (
     <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-      <div className="campus-grid-bg absolute inset-0 opacity-80 [mask-image:radial-gradient(ellipse_70%_55%_at_50%_0%,#000_45%,transparent_100%)]" />
-      <div
-        className="absolute inset-x-0 top-0 h-[420px] opacity-60"
-        style={{
-          background:
-            'radial-gradient(60% 100% at 50% 0%, var(--spotlight-tint) 0%, transparent 100%)',
+      {/* Subtle architectural grid */}
+      <div className="campus-grid-bg absolute inset-0 opacity-70 [mask-image:radial-gradient(ellipse_75%_60%_at_50%_0%,#000_55%,transparent_100%)]" />
+
+      {/* Drifting violet/lavender ambient orb */}
+      <motion.div
+        animate={{
+          x: [0, 60, -30, 0],
+          y: [0, -30, 40, 0],
+          scale: [1, 1.12, 0.96, 1],
         }}
+        transition={{ duration: 18, repeat: Infinity, ease: 'easeInOut' }}
+        className="absolute -top-40 left-1/4 h-[520px] w-[520px] rounded-full blur-[120px]"
+        style={{ background: 'var(--glow-a)' }}
       />
-      <div className="film-grain absolute inset-0 opacity-25" />
+
+      {/* Drifting warm coral/amber ambient orb */}
+      <motion.div
+        animate={{
+          x: [0, -50, 30, 0],
+          y: [0, 40, -25, 0],
+          scale: [1, 0.95, 1.1, 1],
+        }}
+        transition={{ duration: 22, repeat: Infinity, ease: 'easeInOut' }}
+        className="absolute -top-20 right-[10%] h-[420px] w-[420px] rounded-full blur-[110px]"
+        style={{ background: 'var(--glow-b)' }}
+      />
+
+      {/* Film grain overlay */}
+      <div className="film-grain absolute inset-0 opacity-40" />
     </div>
   );
 };
 
 /**
- * Animated counter (tabular numerals) for clean editorial stats.
+ * Animated counter inspired by Magic UI NumberTicker.
  */
 export const AnimatedCounter: React.FC<{ value: number; suffix?: string }> = ({
   value,
@@ -31,15 +50,19 @@ export const AnimatedCounter: React.FC<{ value: number; suffix?: string }> = ({
   const ref = useRef<HTMLSpanElement>(null);
   const inView = useInView(ref, { once: true });
   const motionValue = useMotionValue(0);
-  const springValue = useSpring(motionValue, { damping: 28, stiffness: 130 });
+  const springValue = useSpring(motionValue, { damping: 24, stiffness: 120 });
   const [display, setDisplay] = useState(0);
 
   useEffect(() => {
-    if (inView) motionValue.set(value);
+    if (inView) {
+      motionValue.set(value);
+    }
   }, [inView, value, motionValue]);
 
   useEffect(() => {
-    return springValue.on('change', (latest) => setDisplay(Math.round(latest)));
+    return springValue.on('change', (latest) => {
+      setDisplay(Math.round(latest));
+    });
   }, [springValue]);
 
   return (
@@ -51,7 +74,7 @@ export const AnimatedCounter: React.FC<{ value: number; suffix?: string }> = ({
 };
 
 /**
- * Crisp word/line reveal inspired by React Bits BlurText.
+ * Blur + slide word reveal inspired by React Bits BlurText.
  */
 export const BlurReveal: React.FC<{
   children: React.ReactNode;
@@ -59,9 +82,9 @@ export const BlurReveal: React.FC<{
   className?: string;
 }> = ({ children, delay = 0, className = '' }) => (
   <motion.div
-    initial={{ opacity: 0, y: 14, filter: 'blur(6px)' }}
+    initial={{ opacity: 0, y: 18, filter: 'blur(8px)' }}
     animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-    transition={{ duration: 0.55, delay, ease: [0.22, 1, 0.36, 1] }}
+    transition={{ duration: 0.65, delay, ease: [0.22, 1, 0.36, 1] }}
     className={className}
   >
     {children}
@@ -69,40 +92,7 @@ export const BlurReveal: React.FC<{
 );
 
 /**
- * Subtle magnetic button wrapper inspired by React Bits Magnet.
- */
-export const MagnetButton: React.FC<{
-  children: React.ReactNode;
-  className?: string;
-  onClick?: () => void;
-  type?: 'button' | 'submit';
-}> = ({ children, className = '', onClick, type = 'button' }) => {
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
-
-  const handleMove = (e: React.MouseEvent<HTMLButtonElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = (e.clientX - (rect.left + rect.width / 2)) * 0.14;
-    const y = (e.clientY - (rect.top + rect.height / 2)) * 0.18;
-    setOffset({ x, y });
-  };
-
-  return (
-    <motion.button
-      type={type}
-      onClick={onClick}
-      onMouseMove={handleMove}
-      onMouseLeave={() => setOffset({ x: 0, y: 0 })}
-      animate={{ x: offset.x, y: offset.y }}
-      transition={{ type: 'spring', stiffness: 320, damping: 20, mass: 0.4 }}
-      className={className}
-    >
-      {children}
-    </motion.button>
-  );
-};
-
-/**
- * Cursor-reactive neutral spotlight wrapper inspired by React Bits SpotlightCard.
+ * Cursor-reactive spotlight card wrapper inspired by Aceternity UI / Magic UI MagicCard.
  */
 export const SpotlightCard: React.FC<{
   children: React.ReactNode;
@@ -123,15 +113,15 @@ export const SpotlightCard: React.FC<{
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onClick={onClick}
-      whileHover={{ y: -2 }}
-      transition={{ type: 'spring', stiffness: 380, damping: 28 }}
+      whileHover={{ y: -4 }}
+      transition={{ type: 'spring', stiffness: 320, damping: 26 }}
       className={`group relative overflow-hidden ${className}`}
     >
       <div
-        className="pointer-events-none absolute -inset-px rounded-[inherit] transition-opacity duration-200"
+        className="pointer-events-none absolute -inset-px rounded-[inherit] transition-opacity duration-300"
         style={{
           opacity: hovered ? 1 : 0,
-          background: `radial-gradient(280px circle at ${pos.x}px ${pos.y}px, var(--spotlight-tint), transparent 65%)`,
+          background: `radial-gradient(320px circle at ${pos.x}px ${pos.y}px, rgba(167,139,250,0.18), transparent 60%)`,
         }}
       />
       {children}
